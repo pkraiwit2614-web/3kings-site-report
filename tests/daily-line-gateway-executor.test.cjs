@@ -956,3 +956,29 @@ test('24. Trigger Cleanup on SUCCESS: dailyLineGatewayCatchUp clears temporary t
   assert.equal(res.status, 'SUCCESS');
   assert.equal(mockCreatedTriggers.length, 0, 'Must clean up all catch-up triggers on SUCCESS');
 });
+
+test('25. GAS Time-Driven Event Object Guard: dailyLineGatewayScheduled0730 and getBangkokReportDate_ ignore GAS trigger event object', () => {
+  const gasTriggerEvent = {
+    year: 2026,
+    month: 11,
+    'day-of-month': 21,
+    hour: 6,
+    minute: 45,
+    second: 0,
+    timezone: 'Asia/Bangkok',
+    triggerUid: '123456789'
+  };
+  const resolved = getBangkokReportDate_(gasTriggerEvent);
+  // Must NOT be NaN-NaN-NaN; either null (if today is Sunday) or YYYY-MM-DD
+  assert.ok(resolved === null || /^\d{4}-\d{2}-\d{2}$/.test(resolved), 'Expected null or YYYY-MM-DD, got: ' + resolved);
+  assert.ok(!String(resolved).includes('NaN'), 'Must never produce NaN date from GAS trigger event');
+
+  // Calling scheduled handler with GAS trigger event must not throw TypeError on .toISOString()
+  setupStandardMocks();
+  const res = dailyLineGatewayScheduled0730(gasTriggerEvent);
+  assert.ok(res && typeof res.status === 'string', 'Must return structured result');
+  assert.ok(mockScriptProperties['DAILY_LINE_GATEWAY_LAST_EXECUTION_RECEIPT'], 'Must record secret-free execution receipt');
+  const receipt = JSON.parse(mockScriptProperties['DAILY_LINE_GATEWAY_LAST_EXECUTION_RECEIPT']);
+  assert.equal(receipt.handler, 'dailyLineGatewayScheduled0730');
+  assert.ok(receipt.startedAt && receipt.finishedAt);
+});

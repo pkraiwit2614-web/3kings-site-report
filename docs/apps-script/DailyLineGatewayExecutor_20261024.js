@@ -260,19 +260,35 @@ function inspectDailyLineGateway20261023() {
  * Target completion: 06:50-07:00 (readiness buffer 07:00-07:15 before 07:15 Owner LINE cron).
  * Zero external action required, zero redundant workers/crons.
  */
+function recordGatewayExecutionReceipt_(receipt) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props && typeof props.setProperty === 'function') {
+      props.setProperty('DAILY_LINE_GATEWAY_LAST_EXECUTION_RECEIPT', JSON.stringify(receipt));
+    }
+  } catch (e) {
+    // Non-fatal: never break execution if receipt write fails
+  }
+}
+
 function dailyLineGatewayScheduled0730(now) {
+  const dt = coerceDate_(now);
+  const startedAt = dt.toISOString();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) {
     console.warn('dailyLineGatewayScheduled0730: locked by concurrent execution');
+    recordGatewayExecutionReceipt_({ handler: 'dailyLineGatewayScheduled0730', startedAt, finishedAt: new Date().toISOString(), reportDate: null, status: 'BLOCK_LOCKED', reason: 'CONCURRENT_LOCK' });
     return { status: 'BLOCK_LOCKED' };
   }
+  let reportDate = null;
   try {
-    const reportDate = getBangkokReportDate_(now);
+    reportDate = getBangkokReportDate_(dt);
     if (!reportDate) {
       console.log('dailyLineGatewayScheduled0730: Sunday SKIP - zero sends');
-      return { status: 'SUNDAY_SKIP', currentTime: (now || new Date()).toISOString() };
+      recordGatewayExecutionReceipt_({ handler: 'dailyLineGatewayScheduled0730', startedAt, finishedAt: new Date().toISOString(), reportDate: null, status: 'SUNDAY_SKIP', reason: 'SUNDAY_POLICY' });
+      return { status: 'SUNDAY_SKIP', currentTime: startedAt };
     }
-    console.log('Starting dailyLineGatewayScheduled0730 for reportDate=' + reportDate + ' at ' + (now || new Date()).toISOString());
+    console.log('Starting dailyLineGatewayScheduled0730 for reportDate=' + reportDate + ' at ' + startedAt);
     const result = runGatewayFlow_('stage_and_finalize', false, reportDate);
     console.log('dailyLineGatewayScheduled0730 completed: ' + JSON.stringify(result));
 
@@ -282,7 +298,25 @@ function dailyLineGatewayScheduled0730(now) {
     } else if (result && (result.status === 'SUCCESS' || result.status === 'ALREADY_READY')) {
       cleanUpCatchUpTriggers_();
     }
+    recordGatewayExecutionReceipt_({
+      handler: 'dailyLineGatewayScheduled0730',
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      reportDate,
+      status: result && result.status ? result.status : 'UNKNOWN',
+      reason: result && (result.reason || result.message) ? String(result.reason || result.message).slice(0, 240) : null
+    });
     return result;
+  } catch (err) {
+    recordGatewayExecutionReceipt_({
+      handler: 'dailyLineGatewayScheduled0730',
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      reportDate,
+      status: 'ERROR',
+      reason: String(err && err.message ? err.message : err).slice(0, 240)
+    });
+    throw err;
   } finally {
     lock.releaseLock();
   }
@@ -293,19 +327,23 @@ function dailyLineGatewayScheduled0730(now) {
  * Runs on a temporary Time-Driven Trigger. Stops after 18:00 Bangkok window.
  */
 function dailyLineGatewayCatchUp(now) {
+  const dt = coerceDate_(now);
+  const startedAt = dt.toISOString();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) {
     console.warn('dailyLineGatewayCatchUp: locked by concurrent execution');
+    recordGatewayExecutionReceipt_({ handler: 'dailyLineGatewayCatchUp', startedAt, finishedAt: new Date().toISOString(), reportDate: null, status: 'BLOCK_LOCKED', reason: 'CONCURRENT_LOCK' });
     return { status: 'BLOCK_LOCKED' };
   }
+  let reportDate = null;
   try {
-    const reportDate = getBangkokReportDate_(now);
+    reportDate = getBangkokReportDate_(dt);
     if (!reportDate) {
       cleanUpCatchUpTriggers_();
+      recordGatewayExecutionReceipt_({ handler: 'dailyLineGatewayCatchUp', startedAt, finishedAt: new Date().toISOString(), reportDate: null, status: 'SUNDAY_SKIP', reason: 'SUNDAY_POLICY' });
       return { status: 'SUNDAY_SKIP' };
     }
 
-    const dt = now || new Date();
     const bkk = new Date(dt.toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
     const bkkHour = bkk.getHours();
     const bkkMinute = bkk.getMinutes();
@@ -313,6 +351,7 @@ function dailyLineGatewayCatchUp(now) {
     if (bkkHour >= 18) {
       console.warn('dailyLineGatewayCatchUp: after 18:00 Bangkok window, stopping catch-up');
       cleanUpCatchUpTriggers_();
+      recordGatewayExecutionReceipt_({ handler: 'dailyLineGatewayCatchUp', startedAt, finishedAt: new Date().toISOString(), reportDate, status: 'WINDOW_CLOSED', reason: 'AFTER_18_00_BKK' });
       return { status: 'WINDOW_CLOSED', bkkHour: bkkHour };
     }
 
@@ -339,7 +378,25 @@ function dailyLineGatewayCatchUp(now) {
         cleanUpCatchUpTriggers_();
       }
     }
+    recordGatewayExecutionReceipt_({
+      handler: 'dailyLineGatewayCatchUp',
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      reportDate,
+      status: result && result.status ? result.status : 'UNKNOWN',
+      reason: result && (result.reason || result.message) ? String(result.reason || result.message).slice(0, 240) : null
+    });
     return result;
+  } catch (err) {
+    recordGatewayExecutionReceipt_({
+      handler: 'dailyLineGatewayCatchUp',
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      reportDate,
+      status: 'ERROR',
+      reason: String(err && err.message ? err.message : err).slice(0, 240)
+    });
+    throw err;
   } finally {
     lock.releaseLock();
   }
@@ -364,8 +421,13 @@ function cleanUpCatchUpTriggers_() {
   }
 }
 
+function coerceDate_(now) {
+  if (now instanceof Date && !Number.isNaN(now.getTime())) return now;
+  return new Date();
+}
+
 function getBangkokHour_(now) {
-  const dt = now || new Date();
+  const dt = coerceDate_(now);
   const bkk = new Date(dt.toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
   return bkk.getHours();
 }
@@ -377,7 +439,7 @@ function getBangkokHour_(now) {
  * - Tuesday-Saturday: return yesterday (1 day ago)
  */
 function getBangkokReportDate_(now) {
-  const dt = now || new Date();
+  const dt = coerceDate_(now);
   const bkk = new Date(dt.toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
   const day = bkk.getDay(); // 0 Sun, 1 Mon, 2 Tue, ..., 6 Sat
   if (day === 0) return null; // Sunday SKIP
