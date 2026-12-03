@@ -116,3 +116,33 @@ runTests().catch(err => {
   process.exitCode = 1;
 });
 
+
+// Villa Progress overview must follow the Excel duration-weighted dashboard,
+// including the project summary row; this must not change the task table or sync.
+{
+  const source = fs.readFileSync(path.join(__dirname, '../lib/villaMasterProgress.ts'), 'utf8');
+  const compiled = stripTypeScriptTypes(source.replace(/^export /gm, ''));
+  const { isVillaMasterPlot, villaMasterProgress, villaProgressPct } = new Function(compiled + '\nreturn {isVillaMasterPlot,villaMasterProgress,villaProgressPct}')();
+  for (const code of ['AV-P6','AV-P7','AV-P8','AV-P9']) assert.equal(isVillaMasterPlot(code),true);
+  for (const code of ['AV-P3','AV-P60','AV-P10','AC-A',null]) assert.equal(isVillaMasterPlot(code),false);
+  const rows = [
+    {source_task_no:'1',planned_duration_days:7,actual_progress:.8,imported_plan_progress:1,current_plan_progress:1},
+    {source_task_no:'2',planned_duration_days:90,actual_progress:.4,imported_plan_progress:.9,current_plan_progress:1},
+    {source_task_no:'3',planned_duration_days:3,actual_progress:1,imported_plan_progress:0,current_plan_progress:1},
+    {source_task_no:'4',planned_duration_days:0,actual_progress:1,imported_plan_progress:1,current_plan_progress:1}
+  ];
+  const original = JSON.stringify(rows);
+  const result = villaMasterProgress(rows);
+  assert.equal(villaProgressPct(result.actual), '44.60%');
+  assert.equal(villaProgressPct(result.plan), '88.00%');
+  assert.equal(JSON.stringify(rows), original, 'Read-only calculation must not mutate task data');
+  assert.equal(villaMasterProgress([]),null);
+  assert.equal(villaMasterProgress([{planned_duration_days:0,actual_progress:1,imported_plan_progress:1}]),null);
+  for (const file of ['../app/page.tsx','../components/SchedulePlanActualV41.tsx','../app/projects/[id]/page.tsx']) {
+    const ui=fs.readFileSync(path.join(__dirname,file),'utf8');
+    assert.match(ui,/isVillaMasterPlot/);
+    assert.match(ui,/villaMasterProgress/);
+    assert.match(ui,/villaProgressPct/);
+  }
+  console.log('Villa weighted Master progress, zero duration, exact scope and read-only regression PASS');
+}
