@@ -14,13 +14,14 @@ import { procurementFollowUpStage, procurementStageLabels, sortedProcurementFoll
 import { getSupabase } from '@/lib/supabase'
 import { createLiveLoader, requireSuccessfulReads } from '@/lib/liveLoader'
 import { pct, dateTH } from '@/lib/format'
+import { isVillaMasterPlot, villaMasterProgress, villaProgressPct } from '@/lib/villaMasterProgress'
 import { bangkokToday, isUsableActualWorkDate, latestUsableDate } from '@/lib/workDateIntegrity'
 import type { Project, ScheduleTask } from '@/lib/types'
 
 type FollowupView = 'critical' | 'delayed' | 'blockers'
 type SiteStatusFilter = 'all' | 'ontrack' | 'atrisk' | 'delayed'
 type CurvePoint = { label:string; plan:number; actual:number }
-type ProjectStat = { p:Project; avgActual:number; avgPlan:number; delayed:number; blockers:number; taskCount:number; variance:number; syncedAt?:string|null }
+type ProjectStat = { p:Project; avgActual:number; avgPlan:number; delayed:number; blockers:number; taskCount:number; variance:number; masterWeighted?:boolean; syncedAt?:string|null }
 type DashboardSiteOperation = { id:string; work_date:string; project_name_raw:string|null; area_raw:string|null; total_manpower:number|null; work_detail:string|null; status_text:string|null; next_plan:string|null; mapping_status:string|null; synced_at:string|null; work_date_validation_status?:string|null }
 type DashboardSiteOperationProject = { entry_id:string; project_id:string }
 
@@ -126,7 +127,7 @@ export default function DashboardPage() {
       load:async(signal)=>{
         const [p,t,so,sop,pr,pl,sr,sd]=await Promise.all([
           s.from('projects').select('id,code,name,target_handover,active,sort_order').eq('active',true).order('sort_order').abortSignal(signal),
-          s.from('v_schedule_tasks').select('id,project_id,task_name,category,actual_progress,current_plan_progress,current_variance,delay_days,site_status,blocker,next_action,target_close,planned_start,planned_end,actual_start,actual_end,area,source_task_no,contractor').abortSignal(signal),
+          s.from('v_schedule_tasks').select('id,project_id,task_name,category,actual_progress,current_plan_progress,current_variance,delay_days,site_status,blocker,next_action,target_close,planned_start,planned_end,actual_start,actual_end,area,source_task_no,contractor,planned_duration_days,imported_plan_progress').abortSignal(signal),
           s.from('site_operations_entries').select('id,work_date,project_name_raw,area_raw,total_manpower,work_detail,status_text,next_plan,mapping_status,synced_at,work_date_validation_status').lte('work_date',bangkokToday()).or('work_date_validation_status.is.null,work_date_validation_status.eq.valid').order('work_date',{ascending:false}).order('source_row',{ascending:false}).limit(300).abortSignal(signal),
           s.from('site_operations_entry_projects').select('entry_id,project_id').limit(1200).abortSignal(signal),
           s.from('procurement_items').select('id,project_id,vendor,item_name,current_status,procurement_status,payment_status,po_no,pr_no,expected_delivery_text,expected_delivery,source_updated_at,updated_at').order('created_at',{ascending:false}).abortSignal(signal),
@@ -217,10 +218,11 @@ export default function DashboardPage() {
 
   const projectStats=useMemo<ProjectStat[]>(()=>projects.map(p=>{
     const list=workTasks.filter(t=>t.project_id===p.id)
-    const avgActual=list.length?list.reduce((a,b)=>a+(b.actual_progress||0),0)/list.length:0
-    const avgPlan=list.length?list.reduce((a,b)=>a+(b.current_plan_progress||0),0)/list.length:0
-    return {p,avgActual,avgPlan,delayed:list.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length,blockers:list.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length,taskCount:list.length,variance:avgActual-avgPlan}
-  }),[projects,workTasks])
+    const master=isVillaMasterPlot(p.code)?villaMasterProgress(tasks.filter(t=>t.project_id===p.id)):null
+    const avgActual=master?.actual??(list.length?list.reduce((a,b)=>a+(b.actual_progress||0),0)/list.length:0)
+    const avgPlan=master?.plan??(list.length?list.reduce((a,b)=>a+(b.current_plan_progress||0),0)/list.length:0)
+    return {p,avgActual,avgPlan,delayed:list.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length,blockers:list.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length,taskCount:list.length,variance:avgActual-avgPlan,masterWeighted:master!==null}
+  }),[projects,workTasks,tasks])
 
   const statusSummary=useMemo(()=>{
     const active=projectStats.filter(x=>x.taskCount>0)
@@ -364,7 +366,7 @@ export default function DashboardPage() {
         <span style={{fontSize:12.5,lineHeight:1.6}}>{portfolioVariance<0?`ความคืบหน้ารวมต่ำกว่าแผน ${Math.round(-portfolioVariance*100)}%`:portfolioVariance>0?`ความคืบหน้ารวมสูงกว่าแผน ${Math.round(portfolioVariance*100)}%`:'ความคืบหน้ารวมตรงตามแผน'} • {delayedTotal} งานล่าช้า • {blockersTotal} งานติดอุปสรรค</span>
       </div>}
       <div className="dashboard-grid two-main">
-        <section className="panel dashboard-module"><div className="module-title"><span>2</span><div><b>PLAN vs ACTUAL PROGRESS</b><small>เทียบความคืบหน้าราย Site / Plot</small></div><Link href="/schedule">เปิด Schedule →</Link></div><div className="portfolio-bars">{projectStats.filter(x=>x.taskCount>0).map(x=>{const plan=clampPct(x.avgPlan),actual=clampPct(x.avgActual),delta=Math.round(x.variance*100);return <Link href={`/projects/${x.p.id}`} key={x.p.id} className="portfolio-bar-row"><div><b>{x.p.code}</b><small>{x.p.name}</small></div><div className="portfolio-track"><i style={{width:`${actual}%`}}/><em style={{left:`${plan}%`}}/><strong>{actual}%</strong></div><div className="portfolio-bar-meta"><span>Plan {plan}%</span><b className={delta<0?'danger-text':'good-text'}>{delta>0?'+':''}{delta}%</b></div></Link>})}</div><DashboardExecutiveInsight
+        <section className="panel dashboard-module"><div className="module-title"><span>2</span><div><b>PLAN vs ACTUAL PROGRESS</b><small>เทียบความคืบหน้าราย Site / Plot</small></div><Link href="/schedule">เปิด Schedule →</Link></div><div className="portfolio-bars">{projectStats.filter(x=>x.taskCount>0).map(x=>{const villa=x.masterWeighted===true;const plan=villa?Math.max(0,Math.min(100,x.avgPlan*100)):clampPct(x.avgPlan),actual=villa?Math.max(0,Math.min(100,x.avgActual*100)):clampPct(x.avgActual),delta=Math.round(x.variance*100);return <Link href={`/projects/${x.p.id}`} key={x.p.id} className="portfolio-bar-row"><div><b>{x.p.code}</b><small>{x.p.name}</small></div><div className="portfolio-track"><i style={{width:`${actual}%`}}/><em style={{left:`${plan}%`}}/><strong>{villa?villaProgressPct(x.avgActual):`${actual}%`}</strong></div><div className="portfolio-bar-meta"><span>{villa?'Plan (Master)':'Plan'} {villa?villaProgressPct(x.avgPlan):`${plan}%`}</span><b className={(villa?x.variance:delta)<0?'danger-text':'good-text'}>{(villa?x.variance:delta)>0?'+':''}{villa?villaProgressPct(x.variance):`${delta}%`}</b></div></Link>})}</div><DashboardExecutiveInsight
           summary={worstProject?(worstProject.variance<0?`${worstProject.p.code} ต่ำกว่าแผนมากที่สุด ${Math.round(-worstProject.variance*100)}%`:'Site / Plot ที่มีข้อมูลไม่ต่ำกว่าแผน'):'ยังไม่มีข้อมูล Schedule สำหรับเปรียบเทียบ'}
           action={Boolean(worstProject&&worstProject.variance<0)?'ติดตามสาเหตุและแผนเร่งงาน':''}
           tone={Boolean(worstProject&&worstProject.variance<0)?'danger':'info'}/></section>

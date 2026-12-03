@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import {getSupabase} from '@/lib/supabase'
 import {pct,dateTH} from '@/lib/format'
+import { isVillaMasterPlot, villaMasterProgress, villaProgressPct } from '@/lib/villaMasterProgress'
 import type{Project,ScheduleTask} from '@/lib/types'
 
 type TaskView='all'|'delayed'|'blockers'|'completed'
@@ -85,8 +86,9 @@ export default function ProjectPage(){
   const delayedTasks=useMemo(()=>workTasks.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1),[workTasks])
   const blockerTasks=useMemo(()=>workTasks.filter(t=>!!t.blocker&&(t.actual_progress||0)<1),[workTasks])
   const completedTasks=useMemo(()=>workTasks.filter(t=>(t.actual_progress||0)>=1),[workTasks])
-  const avgActual=workTasks.length?workTasks.reduce((s,t)=>s+(t.actual_progress||0),0)/workTasks.length:0
-  const avgPlan=workTasks.length?workTasks.reduce((s,t)=>s+(t.current_plan_progress||0),0)/workTasks.length:0
+  const master=isVillaMasterPlot(p?.code)?villaMasterProgress(tasks):null
+  const avgActual=master?.actual??(workTasks.length?workTasks.reduce((s,t)=>s+(t.actual_progress||0),0)/workTasks.length:0)
+  const avgPlan=master?.plan??(workTasks.length?workTasks.reduce((s,t)=>s+(t.current_plan_progress||0),0)/workTasks.length:0)
   const weeklyMan=reports.reduce((s,r)=>s+(r.total_manpower||0),0)
   const weeklyItems=reports.flatMap((r:any)=>(r.report_items||[]).map((x:any)=>({...x,report_date:r.report_date,report_summary:r.summary})))
   const maxDelay=delayedTasks.reduce((m,t)=>Math.max(m,t.delay_days||0),0)
@@ -137,7 +139,7 @@ export default function ProjectPage(){
   return <AppShell>
     <PageHeader
       title={p?`${p.code} — ${p.name}`:'รายละเอียด Plot'}
-      subtitle={loading?'กำลังโหลดข้อมูล…':loadError?'โหลดข้อมูลโครงการไม่สำเร็จ':workTasks.length?`เป้าส่งมอบ: ${dateTH(p?.target_handover)} • แผน ${pct(avgPlan)} • หน้างานจริง ${pct(avgActual)}`:`เป้าส่งมอบ: ${dateTH(p?.target_handover)} • ยังไม่มีข้อมูล Schedule ที่ซิงก์ในระบบ`}
+      subtitle={loading?'กำลังโหลดข้อมูล…':loadError?'โหลดข้อมูลโครงการไม่สำเร็จ':workTasks.length?`เป้าส่งมอบ: ${dateTH(p?.target_handover)} • ${master?'แผน Master':'แผน'} ${master?villaProgressPct(avgPlan):pct(avgPlan)} • หน้างานจริง ${master?villaProgressPct(avgActual):pct(avgActual)}`:`เป้าส่งมอบ: ${dateTH(p?.target_handover)} • ยังไม่มีข้อมูล Schedule ที่ซิงก์ในระบบ`}
       action={<div className="row">
         <Link className="button" href="/weekly">← รายงานประจำสัปดาห์</Link>
         {drivePhotoUrl&&<Link className="button" href={drivePhotoUrl} target="_blank" rel="noreferrer">รูปความคืบหน้า (Drive) ↗</Link>}

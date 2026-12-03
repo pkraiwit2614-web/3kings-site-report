@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader'
 import StatusBadge from '@/components/StatusBadge'
 import { getSupabase } from '@/lib/supabase'
 import { pct, dateTH } from '@/lib/format'
+import { isVillaMasterPlot, villaMasterProgress, villaProgressPct } from '@/lib/villaMasterProgress'
 import { sortTasksByNumber } from '@/lib/taskOrder'
 import type { Project, ScheduleTask } from '@/lib/types'
 
@@ -61,8 +62,11 @@ export default function SchedulePlanActualV41(){
     return true
   })),[workTasks,project,q,status])
 
-  const avgPlan=rows.length?rows.reduce((s,t)=>s+(t.current_plan_progress||0),0)/rows.length:0
-  const avgActual=rows.length?rows.reduce((s,t)=>s+(t.actual_progress||0),0)/rows.length:0
+  const fullPlotView=!q&&status==='all'
+  const selectedVilla=fullPlotView&&isVillaMasterPlot(projects.find(p=>p.id===project)?.code)
+  const selectedMaster=selectedVilla?villaMasterProgress(tasks.filter(t=>t.project_id===project)):null
+  const avgPlan=selectedMaster?.plan??(rows.length?rows.reduce((s,t)=>s+(t.current_plan_progress||0),0)/rows.length:0)
+  const avgActual=selectedMaster?.actual??(rows.length?rows.reduce((s,t)=>s+(t.actual_progress||0),0)/rows.length:0)
   const variance=avgActual-avgPlan
   const delayed=rows.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length
   const blockers=rows.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length
@@ -70,10 +74,11 @@ export default function SchedulePlanActualV41(){
   const projectStats=useMemo(()=>projects.map(p=>{
     const list=rows.filter(t=>t.project_id===p.id)
     if(!list.length) return null
-    const plan=list.reduce((s,t)=>s+(t.current_plan_progress||0),0)/list.length
-    const actual=list.reduce((s,t)=>s+(t.actual_progress||0),0)/list.length
-    return {p,plan,actual,delta:actual-plan,delayed:list.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length,blockers:list.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length}
-  }).filter(Boolean) as {p:Project;plan:number;actual:number;delta:number;delayed:number;blockers:number}[],[projects,rows])
+    const master=fullPlotView&&isVillaMasterPlot(p.code)?villaMasterProgress(tasks.filter(t=>t.project_id===p.id)):null
+    const plan=master?.plan??list.reduce((s,t)=>s+(t.current_plan_progress||0),0)/list.length
+    const actual=master?.actual??list.reduce((s,t)=>s+(t.actual_progress||0),0)/list.length
+    return {p,plan,actual,delta:actual-plan,masterWeighted:master!==null,delayed:list.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length,blockers:list.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length}
+  }).filter(Boolean) as {p:Project;plan:number;actual:number;delta:number;masterWeighted:boolean;delayed:number;blockers:number}[],[projects,rows,tasks,fullPlotView])
 
   const handlePlotClick=(projectId:string)=>{
     if(project===projectId){ router.push(`/projects/${projectId}`); return }
@@ -91,9 +96,9 @@ export default function SchedulePlanActualV41(){
     </div>
 
     <section className="schedule-summary-grid">
-      <div className="schedule-summary-card"><span>Plan</span><b>{pct(avgPlan)}</b><small>ค่าเฉลี่ยตามแผนของรายการที่กำลังดู</small></div>
-      <div className="schedule-summary-card actual"><span>Actual</span><b>{pct(avgActual)}</b><small>ความคืบหน้าหน้างานจริงล่าสุด</small></div>
-      <div className={`schedule-summary-card ${variance<0?'bad':'good'}`}><span>Variance</span><b>{variance>0?'+':''}{Math.round(variance*100)}%</b><small>Actual เทียบ Plan</small></div>
+      <div className="schedule-summary-card"><span>Plan</span><b>{selectedMaster?villaProgressPct(avgPlan):pct(avgPlan)}</b><small>{selectedMaster?'แผนถ่วงน้ำหนักตาม Progress Master':'ค่าเฉลี่ยตามแผนของรายการที่กำลังดู'}</small></div>
+      <div className="schedule-summary-card actual"><span>Actual</span><b>{selectedMaster?villaProgressPct(avgActual):pct(avgActual)}</b><small>ความคืบหน้าหน้างานจริงล่าสุด</small></div>
+      <div className={`schedule-summary-card ${variance<0?'bad':'good'}`}><span>Variance</span><b>{variance>0?'+':''}{selectedMaster?villaProgressPct(variance):`${Math.round(variance*100)}%`}</b><small>Actual เทียบ Plan</small></div>
       <button className="schedule-summary-card warn" onClick={()=>setStatus('delayed')}><span>Delayed</span><b>{delayed}</b><small>คลิกเพื่อกรองงานล่าช้า</small></button>
       <button className="schedule-summary-card danger" onClick={()=>setStatus('blockers')}><span>Blockers</span><b>{blockers}</b><small>คลิกเพื่อกรองงานติดอุปสรรค</small></button>
     </section>
@@ -102,10 +107,10 @@ export default function SchedulePlanActualV41(){
       <div className="panel-head schedule-panel-head"><div><h2>Plan vs Actual by Site / Plot</h2><span className="muted small">คลิก Plot = ดูรายละเอียดด้านล่าง • คลิก Plot เดิมอีกครั้ง = เปิดหน้ารายละเอียด Plot • แถบสีน้ำเงิน = Actual • เส้นทอง = Plan</span></div><span className="pill">{projectStats.length} Site / Plot</span></div>
       <div className="schedule-portfolio-list">
         {projectStats.map(x=>{
-          const plan=Math.max(0,Math.min(100,Math.round(x.plan*100))); const actual=Math.max(0,Math.min(100,Math.round(x.actual*100))); const delta=Math.round(x.delta*100); const selected=project===x.p.id
+          const villa=x.masterWeighted; const plan=Math.max(0,Math.min(100,villa?x.plan*100:Math.round(x.plan*100))); const actual=Math.max(0,Math.min(100,villa?x.actual*100:Math.round(x.actual*100))); const delta=Math.round(x.delta*100); const selected=project===x.p.id
           return <button key={x.p.id} className={`schedule-portfolio-row${selected?' selected':''}`} onClick={()=>handlePlotClick(x.p.id)} title={selected?'คลิกอีกครั้งเพื่อเปิดหน้ารายละเอียด Plot':'คลิกเพื่อดูงานของ Plot นี้ด้านล่าง'} aria-label={selected?`${x.p.code} เลือกอยู่ คลิกอีกครั้งเพื่อเปิดหน้ารายละเอียด Plot`:`${x.p.code} คลิกเพื่อดูงานด้านล่าง`}>
             <div className="schedule-site-name"><b>{x.p.code}</b><span>{x.p.name}</span>{selected&&<small style={{display:'block',marginTop:4,color:'var(--blue)',fontWeight:800}}>เลือกแล้ว • คลิกอีกครั้งเพื่อเปิด Plot →</small>}</div>
-            <div className="schedule-comparison"><div className="schedule-comparison-track"><i style={{width:`${actual}%`}}/><em style={{left:`${plan}%`}} title={`Plan ${plan}%`}/><strong>{actual}%</strong></div><div className="schedule-comparison-meta"><span>Plan {plan}%</span><span className={delta<0?'danger-text':delta>0?'good-text':''}>Δ {delta>0?'+':''}{delta}%</span></div></div>
+            <div className="schedule-comparison"><div className="schedule-comparison-track"><i style={{width:`${actual}%`}}/><em style={{left:`${plan}%`}} title={villa?`Plan (Master) ${villaProgressPct(x.plan)}`:`Plan ${plan}%`}/><strong>{villa?villaProgressPct(x.actual):`${actual}%`}</strong></div><div className="schedule-comparison-meta"><span>{villa?'Plan (Master)':'Plan'} {villa?villaProgressPct(x.plan):`${plan}%`}</span><span className={(villa?x.delta:delta)<0?'danger-text':(villa?x.delta:delta)>0?'good-text':''}>Δ {(villa?x.delta:delta)>0?'+':''}{villa?villaProgressPct(x.delta):`${delta}%`}</span></div></div>
             <div className="schedule-site-flags"><span className="warn-box"><b>{x.delayed}</b> Delayed</span><span className="danger-box"><b>{x.blockers}</b> Blocker</span></div>
           </button>
         })}
