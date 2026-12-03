@@ -77,8 +77,8 @@ export default function SchedulePlanActualV41(){
     const master=fullPlotView&&isVillaMasterPlot(p.code)?villaMasterProgress(tasks.filter(t=>t.project_id===p.id)):null
     const plan=master?.plan??list.reduce((s,t)=>s+(t.current_plan_progress||0),0)/list.length
     const actual=master?.actual??list.reduce((s,t)=>s+(t.actual_progress||0),0)/list.length
-    return {p,plan,actual,delta:actual-plan,delayed:list.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length,blockers:list.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length}
-  }).filter(Boolean) as {p:Project;plan:number;actual:number;delta:number;delayed:number;blockers:number}[],[projects,rows,tasks,fullPlotView])
+    return {p,plan,actual,delta:actual-plan,masterWeighted:master!==null,delayed:list.filter(t=>(t.delay_days||0)>0&&(t.actual_progress||0)<1).length,blockers:list.filter(t=>Boolean(t.blocker?.trim())&&(t.actual_progress||0)<1).length}
+  }).filter(Boolean) as {p:Project;plan:number;actual:number;delta:number;masterWeighted:boolean;delayed:number;blockers:number}[],[projects,rows,tasks,fullPlotView])
 
   const handlePlotClick=(projectId:string)=>{
     if(project===projectId){ router.push(`/projects/${projectId}`); return }
@@ -107,10 +107,10 @@ export default function SchedulePlanActualV41(){
       <div className="panel-head schedule-panel-head"><div><h2>Plan vs Actual by Site / Plot</h2><span className="muted small">คลิก Plot = ดูรายละเอียดด้านล่าง • คลิก Plot เดิมอีกครั้ง = เปิดหน้ารายละเอียด Plot • แถบสีน้ำเงิน = Actual • เส้นทอง = Plan</span></div><span className="pill">{projectStats.length} Site / Plot</span></div>
       <div className="schedule-portfolio-list">
         {projectStats.map(x=>{
-          const villa=fullPlotView&&isVillaMasterPlot(x.p.code); const plan=Math.max(0,Math.min(100,Math.round(x.plan*100))); const actual=Math.max(0,Math.min(100,Math.round(x.actual*100))); const delta=Math.round(x.delta*100); const selected=project===x.p.id
+          const villa=x.masterWeighted; const plan=Math.max(0,Math.min(100,villa?x.plan*100:Math.round(x.plan*100))); const actual=Math.max(0,Math.min(100,villa?x.actual*100:Math.round(x.actual*100))); const delta=Math.round(x.delta*100); const selected=project===x.p.id
           return <button key={x.p.id} className={`schedule-portfolio-row${selected?' selected':''}`} onClick={()=>handlePlotClick(x.p.id)} title={selected?'คลิกอีกครั้งเพื่อเปิดหน้ารายละเอียด Plot':'คลิกเพื่อดูงานของ Plot นี้ด้านล่าง'} aria-label={selected?`${x.p.code} เลือกอยู่ คลิกอีกครั้งเพื่อเปิดหน้ารายละเอียด Plot`:`${x.p.code} คลิกเพื่อดูงานด้านล่าง`}>
             <div className="schedule-site-name"><b>{x.p.code}</b><span>{x.p.name}</span>{selected&&<small style={{display:'block',marginTop:4,color:'var(--blue)',fontWeight:800}}>เลือกแล้ว • คลิกอีกครั้งเพื่อเปิด Plot →</small>}</div>
-            <div className="schedule-comparison"><div className="schedule-comparison-track"><i style={{width:`${actual}%`}}/><em style={{left:`${plan}%`}} title={`Plan ${plan}%`}/><strong>{villa?villaProgressPct(x.actual):`${actual}%`}</strong></div><div className="schedule-comparison-meta"><span>{villa?'Plan (Master)':'Plan'} {villa?villaProgressPct(x.plan):`${plan}%`}</span><span className={x.delta<0?'danger-text':x.delta>0?'good-text':''}>Δ {x.delta>0?'+':''}{villa?villaProgressPct(x.delta):`${delta}%`}</span></div></div>
+            <div className="schedule-comparison"><div className="schedule-comparison-track"><i style={{width:`${actual}%`}}/><em style={{left:`${plan}%`}} title={villa?`Plan (Master) ${villaProgressPct(x.plan)}`:`Plan ${plan}%`}/><strong>{villa?villaProgressPct(x.actual):`${actual}%`}</strong></div><div className="schedule-comparison-meta"><span>{villa?'Plan (Master)':'Plan'} {villa?villaProgressPct(x.plan):`${plan}%`}</span><span className={(villa?x.delta:delta)<0?'danger-text':(villa?x.delta:delta)>0?'good-text':''}>Δ {(villa?x.delta:delta)>0?'+':''}{villa?villaProgressPct(x.delta):`${delta}%`}</span></div></div>
             <div className="schedule-site-flags"><span className="warn-box"><b>{x.delayed}</b> Delayed</span><span className="danger-box"><b>{x.blockers}</b> Blocker</span></div>
           </button>
         })}
