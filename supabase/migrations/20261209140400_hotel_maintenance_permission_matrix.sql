@@ -13,7 +13,7 @@ WITH inserted AS (
   ON CONFLICT (role,module) DO NOTHING
   RETURNING 1
 )
-UPDATE private.role_permission_revision SET revision=revision+1 WHERE id=1 AND EXISTS (SELECT 1 FROM inserted);
+UPDATE private.role_permission_revision SET revision=revision+1 WHERE id=true AND EXISTS (SELECT 1 FROM inserted);
 
 CREATE OR REPLACE FUNCTION public.hotel_maintenance_assert_role(p_mode text DEFAULT 'view')
 RETURNS uuid
