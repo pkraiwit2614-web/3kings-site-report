@@ -20,6 +20,15 @@ function sql(input) {
 }
 const migration=name=>readFileSync('supabase/migrations/'+name,'utf8')
 const hmMigration=migration('20261209140400_hotel_maintenance_permission_matrix.sql')
+// Extract the existing owner-only save/history RPC verbatim, without running its unrelated
+// production policy migration. Test-only fixtures provide its audit tables.
+const matrixMigration=migration('20261014231301_editable_role_permission_matrix_preserve_defaults.sql')
+const saveStart=matrixMigration.indexOf('CREATE OR REPLACE FUNCTION public.role_permission_matrix_save(')
+const saveEnd=matrixMigration.indexOf('-- Invoker RPCs cannot resolve names',saveStart)
+assert.ok(saveStart>=0&&saveEnd>saveStart,'LOCAL_MATRIX_RPC_SOURCE_MISSING')
+const ownerRpc=matrixMigration.slice(saveStart,saveEnd)
+const ownerId=readFileSync('lib/accessControl.ts','utf8').match(/export const OWNER_USER_ID='([0-9a-f-]+)'/)?.[1]
+assert.ok(ownerId,'OWNER_ID_SOURCE_MISSING')
 const ticket='11111111-5555-4555-8555-111111111111'
 const label='CI-ONLY HM SYNTHETIC REPAIR'
 const initial=sql([
@@ -34,6 +43,9 @@ const initial=sql([
   'DO $$ BEGIN IF (SELECT revision FROM private.role_permission_revision)<>(SELECT revision+1 FROM hm_revision_before) THEN RAISE EXCEPTION \'HM_IDEMPOTENCE\'; END IF; IF EXISTS ((SELECT * FROM hm_before EXCEPT SELECT * FROM private.role_permission_matrix WHERE module<>\'hotel_maintenance\') UNION ALL (SELECT * FROM private.role_permission_matrix WHERE module<>\'hotel_maintenance\' EXCEPT SELECT * FROM hm_before)) THEN RAISE EXCEPTION \'HM_UNRELATED_MATRIX_CHANGE\'; END IF; END $$;',
   "INSERT INTO public.hotel_maintenance_sources(source_id,source_kind) VALUES ('hm-ci-import','manual_import');",
   "INSERT INTO public.hotel_maintenance_tickets(ticket_id,case_key,source_id,location,title,reported_at) VALUES ('"+ticket+"','HM-CI-001','hm-ci-import','T001','"+label+"',now());",
+  "CREATE TABLE private.role_permission_history(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, revision bigint NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(),changed_by uuid NOT NULL,changes jsonb NOT NULL);",
+  "CREATE TABLE public.activity_logs(user_id uuid,client_session_id uuid,event_type text,path text,action text,target text,metadata jsonb);",
+  ownerRpc,
   "NOTIFY pgrst, 'reload schema';"
 ].join('\n'))
 assert.ok(initial.includes('INSERT'))
@@ -44,9 +56,11 @@ const password=randomBytes(28).toString('base64url'),suffix=randomBytes(7).toStr
 console.log('::add-mask::'+password)
 async function make(role) {
   const email='hm-ci-'+role.replaceAll('_','-')+'-'+suffix+'@gmail.com'
-  const {data,error}=await service.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{app_role:role,provisioned_by_admin:true}})
+  const profileRole=role==='owner'?'manager':role
+  const {data,error}=await service.auth.admin.createUser({email,password,email_confirm:true,...(role==='owner'?{id:ownerId}:{}),app_metadata:{app_role:profileRole,provisioned_by_admin:true}})
   assert.ok(!error&&data?.user?.id,'LOCAL_AUTH_CREATE_'+role)
-  const p=await service.from('profiles').insert({user_id:data.user.id,full_name:'CI-ONLY HM',role,active:true,email})
+  if(role==='owner')assert.equal(data.user.id,ownerId,'LOCAL_OWNER_ID_MISMATCH')
+  const p=await service.from('profiles').insert({user_id:data.user.id,full_name:'CI-ONLY HM',role:profileRole,active:true,email})
   assert.ok(!p.error,'LOCAL_PROFILE_'+role)
   const client=createClient(DB,key,authOptions)
   const login=await client.auth.signInWithPassword({email,password})
@@ -54,12 +68,19 @@ async function make(role) {
   return {email,client,token:login.data.session.access_token}
 }
 const users={}
-for(const r of ['admin','viewer_editor','viewer','purchase','defect_contributor','defect_editor'])users[r]=await make(r)
+for(const r of ['owner','admin','viewer_editor','viewer','purchase','defect_contributor','defect_editor'])users[r]=await make(r)
 const evidence=[]
 mkdirSync('tests/e2e/artifacts',{recursive:true})
-function setLevel(role,level) {
+async function setLevel(role,level) {
   assert.ok(['admin','viewer_editor'].includes(role)&&['none','view','manage'].includes(level))
-  sql("UPDATE private.role_permission_matrix SET level='"+level+"' WHERE role='"+role+"' AND module='hotel_maintenance'; UPDATE private.role_permission_revision SET revision=revision+1 WHERE id;")
+  const before=await users.owner.client.rpc('role_permission_matrix_read')
+  assert.ok(!before.error,'OWNER_MATRIX_READ')
+  const changed=await users.owner.client.rpc('role_permission_matrix_save',{
+    p_expected_revision:before.data.revision,p_changes:[{role,module:'hotel_maintenance',level}]
+  })
+  assert.ok(!changed.error,'OWNER_MATRIX_SAVE')
+  assert.equal(changed.data.rows.find(r=>r.role===role&&r.module==='hotel_maintenance').level,level)
+  assert.deepEqual(changed.data.rows.filter(r=>r.module!=='hotel_maintenance'),before.data.rows.filter(r=>r.module!=='hotel_maintenance'))
 }
 const browser=await chromium.launch({headless:true})
 try{
@@ -121,8 +142,44 @@ try{
     evidence.push({role,level,api:'PASS',rpc:'PASS',direct_table_denial:'PASS',browser:ui?'PASS':'NOT_RUN'})
     console.log('PASS_HM_'+role+'_'+level)
   }
-  for(const role of ['admin','viewer_editor'])for(const level of ['manage','view','none']){setLevel(role,level);await check(role,level,true)}
+  await check('owner','manage',true)
+  const matrix=await users.owner.client.rpc('role_permission_matrix_read')
+  assert.ok(!matrix.error)
+  for(const role of ['owner','viewer','purchase','defect_contributor','defect_editor']){
+    const locked=await users.owner.client.rpc('role_permission_matrix_save',{p_expected_revision:matrix.data.revision,p_changes:[{role,module:'hotel_maintenance',level:role==='owner'?'none':'manage'}]})
+    assert.match(locked.error?.message||'',/PROTECTED_PERMISSION/)
+  }
+  const nonOwner=await users.admin.client.rpc('role_permission_matrix_save',{p_expected_revision:matrix.data.revision,p_changes:[{role:'admin',module:'hotel_maintenance',level:'none'}]})
+  assert.match(nonOwner.error?.message||'',/OWNER_ONLY/)
+  // Exercise the actual owner settings page, including confirmation and readback.
+  const ownerContext=await browser.newContext({viewport:{width:1440,height:960}})
+  try{
+    await ownerContext.route('**/*',route=>[APP,DB].includes(new URL(route.request().url()).origin)?route.continue():route.abort('blockedbyclient'))
+    const page=await ownerContext.newPage()
+    page.setDefaultTimeout(30000)
+    await page.goto(APP+'/login',{waitUntil:'domcontentloaded'})
+    await page.getByPlaceholder('เช่น USER01').fill(users.owner.email)
+    await page.getByPlaceholder('กรอกรหัสผ่าน').fill(password)
+    await page.getByRole('button',{name:'เข้าสู่ระบบ'}).click()
+    await page.waitForURL(x=>x.pathname!=='/login',{timeout:35000})
+    await page.goto(APP+'/users',{waitUntil:'domcontentloaded'})
+    await page.getByRole('button',{name:'Permission Matrix',exact:true}).click()
+    const row=page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Hotel Maintenance',exact:true})})
+    await row.waitFor()
+    const selects=row.locator('select')
+    await selects.first().waitFor()
+    assert.equal(await selects.count(),2,'expected exactly two editable internal cells')
+    await selects.first().selectOption('view')
+    await page.getByRole('button',{name:/ตรวจสอบก่อนบันทึก/}).click()
+    await page.getByRole('button',{name:'ยืนยันบันทึกสิทธิ์'}).click()
+    await page.getByText('บันทึกสิทธิ์แล้ว ระบบตรวจสิทธิ์ใหม่ที่ฐานข้อมูลทันที',{exact:true}).waitFor()
+    const result=await users.owner.client.rpc('role_permission_matrix_read')
+    assert.equal(result.data.rows.find(r=>r.role==='admin'&&r.module==='hotel_maintenance').level,'view')
+    await page.screenshot({path:'tests/e2e/artifacts/hm-owner-matrix.png',fullPage:true})
+  }finally{await ownerContext.close()}
+  evidence.push({role:'owner',matrix_ui:'PASS',protected_cells:'PASS',non_owner_save_denied:'PASS'})
+  for(const role of ['admin','viewer_editor'])for(const level of ['manage','view','none']){await setLevel(role,level);await check(role,level,true)}
   for(const role of ['viewer','purchase','defect_contributor','defect_editor'])await check(role,'none',role==='viewer')
-  writeFileSync('tests/e2e/artifacts/hm-results.json',JSON.stringify({scope:'isolated Supabase Local; actual HM migrations; synthetic accounts and ticket; owner UI not covered',commit:process.env.GITHUB_SHA,results:evidence},null,2))
+  writeFileSync('tests/e2e/artifacts/hm-results.json',JSON.stringify({scope:'isolated Supabase Local; actual HM migrations; synthetic accounts and ticket; owner matrix UI and actual save RPC included; local matrix audit fixture',commit:process.env.GITHUB_SHA,results:evidence},null,2))
   console.log('PASS_HM_LOCAL_PERMISSION_E2E')
 }finally{await browser.close()}
