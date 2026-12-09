@@ -16,9 +16,7 @@ import {
   type HotelMaintenanceSnapshot,
   type HotelMaintenanceTicket,
   type RepairStatus,
-  type ResponseStatus,
-  type ResponsibilityParty,
-  type UrgencyLevel
+  type ResponseStatus
 } from '@/lib/hotelMaintenance'
 
 type QuickFilter = 'all' | 'open' | 'no_response' | 'urgent' | 'scheduled' | 'repair_reported' | 'closed'
@@ -38,13 +36,6 @@ function responseBadgeStyle(status: ResponseStatus): string {
   if (status === 'response_observed') return 'bg-blue-50 text-blue-700 border-blue-200'
   if (status === 'no_response_observed') return 'bg-rose-100 text-rose-800 border-rose-200'
   return 'bg-slate-100 text-slate-700 border-slate-200'
-}
-
-function urgencyBadgeStyle(u: UrgencyLevel): string {
-  if (u === 'urgent') return 'bg-red-600 text-white'
-  if (u === 'high') return 'bg-amber-500 text-white'
-  if (u === 'low') return 'bg-slate-200 text-slate-700'
-  return 'bg-slate-100 text-slate-700'
 }
 
 export default function HotelMaintenanceDashboard() {
@@ -282,22 +273,6 @@ export default function HotelMaintenanceDashboard() {
     return Array.from(map.entries())
   }, [filteredTickets])
 
-  const responsibilitySummary = useMemo(() => {
-    const counts: Record<ResponsibilityParty, number> = {
-      three_kings: 0,
-      original_contractor: 0,
-      hotel: 0,
-      vendor_warranty: 0,
-      pending_review: 0
-    }
-    for (const t of snapshot?.tickets || []) {
-      if (t.repair_status !== 'closed') {
-        counts[t.responsibility] = (counts[t.responsibility] || 0) + 1
-      }
-    }
-    return counts
-  }, [snapshot])
-
   const openQueueItems = useMemo(
     () => (snapshot?.review_queue || []).filter((q) => ['pending', 'proposed', 'error'].includes(q.review_state)),
     [snapshot]
@@ -404,7 +379,7 @@ export default function HotelMaintenanceDashboard() {
 
       {/* TAB 1: REGISTER */}
       {tab === 'register' && (
-        <div className="no-print space-y-3">
+        <div className="no-print panel stack">
           {/* Filters */}
           <div className="hm-filters toolbar">
             <input
@@ -484,7 +459,7 @@ export default function HotelMaintenanceDashboard() {
                       )}
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
-                      <span className={`inline-block text-xs px-2 py-0.5 rounded-full border ${responseBadgeStyle(t.response_status)}`}>
+                      <span className={`badge ${t.response_status === 'no_response_observed' ? 'bad' : t.response_status === 'unknown' ? 'warn' : 'good'}`}>
                         {RESPONSE_STATUS_LABELS[t.response_status]}
                       </span>
                       <div className="text-[11px] text-slate-500 mt-1">
@@ -492,7 +467,7 @@ export default function HotelMaintenanceDashboard() {
                       </div>
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
-                      <span className={`inline-block text-xs px-2 py-0.5 rounded-full border ${statusBadgeStyle(t.repair_status)}`}>
+                      <span className={`badge ${t.repair_status === 'closed' ? 'good' : t.repair_status === 'repair_reported' ? 'info' : t.repair_status === 'reported' ? 'bad' : 'warn'}`}>
                         {REPAIR_STATUS_LABELS[t.repair_status]}
                       </span>
                       <div className="text-[11px] text-slate-500 mt-1">
@@ -519,7 +494,7 @@ export default function HotelMaintenanceDashboard() {
                       <button
                         type="button"
                         onClick={() => openTicketModal(t)}
-                        className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800"
+                        className="button"
                       >
                         รายละเอียด
                       </button>
