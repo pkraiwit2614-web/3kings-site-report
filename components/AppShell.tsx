@@ -20,6 +20,7 @@ const standardNav: NavItem[] = [
   ['/schedule', 'แผนงานที่กำหนด'],
   ['/materials', 'วัสดุ / เครื่องมือ / จัดซื้อจัดจ้าง'],
   ['/defect-flow', 'Defect Report'],
+  ['/hotel-maintenance', 'Hotel Maintenance'],
   ['/reports', 'Site Operations'],
   ['/site-photos', 'รูปภาพหน้างาน'],
   ['/weekly', 'รายงานการทำงานประจำสัปดาห์'],
@@ -41,6 +42,7 @@ const mobileLabel: Record<string,string> = {
   '/materials': 'วัสดุ',
   '/contact-book': 'Contacts',
   '/defect-flow': 'Defect',
+  '/hotel-maintenance': 'Hotel Maint.',
   '/site-photos': 'รูปหน้างาน',
   '/reports': 'Site Ops',
   '/reports/labour': 'Labour'

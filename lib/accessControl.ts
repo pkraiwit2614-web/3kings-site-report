@@ -33,6 +33,7 @@ export function canAccessPath(role:AccessRole,path:string,snapshot?:PermissionSn
   if(cleanPath(path)==='/no-access')return true
   if(cleanPath(path)==='/work-order')return canAccessWorkOrder(role,snapshot)
   if(cleanPath(path)==='/contractor-quality')return canAccessWorkOrder(role,snapshot)
+  if(cleanPath(path)==='/hotel-maintenance')return canAccessHotelMaintenance(role,snapshot)
   const module=moduleForPath(path)
   if(module==='contact_book'){
     const source=snapshot===undefined?(typeof window!=='undefined'?browserPermissions:null):snapshot
@@ -75,6 +76,16 @@ export function canEditSchedule(role:AccessRole|null,snapshot?:PermissionSnapsho
 // Internal 3 Kings dispatch only; hotel Defect roles remain unchanged.
 export function canAccessWorkOrder(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
   return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'defect','view',true,snapshot))
+}
+
+// Isolated Hotel Maintenance module: internal 3 Kings management/supervisors only.
+// Never grants access to external hotel roles, Defect Flow, or Work Order mutations.
+export function canAccessHotelMaintenance(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
+  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'reports','view',true,snapshot))
+}
+
+export function canManageHotelMaintenance(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
+  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'reports','view',true,snapshot))
 }
 
 export function canEditDefect(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
