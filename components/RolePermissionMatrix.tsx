@@ -7,6 +7,7 @@ import {
   canAccessPath,
   canEditCalendar,
   canEditDefect,
+  canManageHotelMaintenance,
   canEditProcurement,
   canEditSchedule,
   canEditSiteOperations,
@@ -20,6 +21,7 @@ type PermissionLevel = 'manage' | 'view' | 'none'
 type PermissionSection = {
   label: string
   path: string
+  coverage?: string
   canManage?: (role: AccessRole) => boolean
   ownerManaged?: boolean
   readOnly?: boolean
@@ -32,11 +34,12 @@ export const MATRIX_ROLES: readonly AccessRole[] = [
 ]
 
 export const MATRIX_SECTIONS: readonly PermissionSection[] = [
-  {label: 'Dashboard', path: '/', ownerManaged: true},
-  {label: 'Executive Presentation', path: '/presentation', ownerManaged: true},
+  {label: 'Dashboard', path: '/', ownerManaged: true, coverage: 'Wallpaper'},
+  {label: 'Executive Presentation', path: '/presentation', ownerManaged: true, coverage: 'Condo Defect Presentation · Site Photos'},
   {label: 'Schedule / Plan vs Actual', path: '/schedule', canManage: canEditSchedule},
-  {label: 'Site Operations', path: '/reports', canManage: canEditSiteOperations},
-  {label: 'Defect Report / Flow', path: '/defect-flow', canManage: canEditDefect},
+  {label: 'Site Operations', path: '/reports', canManage: canEditSiteOperations, coverage: 'Daily / Weekly Reports · Project Details · New / Edit / Quick Report'},
+  {label: 'Defect Report / Flow', path: '/defect-flow', canManage: canEditDefect, coverage: 'Condo / Common Defect · Work Order / Contractor Quality (เฉพาะ Role ภายในเดิม)'},
+  {label: 'Hotel Maintenance', path: '/hotel-maintenance', canManage: canManageHotelMaintenance},
   {label: 'วัสดุ / เครื่องมือ', path: '/materials', canManage: canManageMaterialsTools},
   {label: 'Procurement', path: '/procurement', canManage: canEditProcurement},
   {label: 'Contact Book', path: '/contact-book', canManage: (role) => role === 'owner' || role === 'purchase'},
@@ -44,7 +47,7 @@ export const MATRIX_SECTIONS: readonly PermissionSection[] = [
   {label: 'Labour / Payroll', path: '/reports/labour', canManage: canManageLabour},
   {label: 'System & Access', path: '/users', ownerManaged: true},
   {label: 'Activity History', path: '/users?tab=activity', readOnly: true},
-  {label: 'Data Reconciliation', path: '/data-health', ownerManaged: true},
+  {label: 'Data Reconciliation', path: '/data-health', ownerManaged: true, coverage: 'Photo Mapping · Data Health'},
 ]
 
 export function permissionMatrixLevel(role: AccessRole, section: PermissionSection): PermissionLevel {
@@ -86,7 +89,7 @@ export default function RolePermissionMatrix() {
   }
   function restoreDefaults(){
     if(!snapshot)return
-    setDraft(Object.fromEntries(snapshot.rows.filter(r=>!r.locked).map(r=>[key(r),r.default_level])))
+    setDraft(Object.fromEntries(snapshot.rows.filter(r=>!r.locked&&MATRIX_SECTIONS.some(s=>moduleForPath(s.path)===r.module)).map(r=>[key(r),r.default_level])))
     setConfirming(false)
   }
 
@@ -127,7 +130,7 @@ export default function RolePermissionMatrix() {
         </tr></thead>
         <tbody>
           {MATRIX_SECTIONS.map(section => <tr key={section.path}>
-            <th scope="row">{section.label}</th>
+            <th scope="row">{section.label}{section.coverage&&<small className="permission-section-coverage">{section.coverage}</small>}</th>
             {MATRIX_ROLES.map(role => {
               const cell=snapshot?.rows.find(r=>r.role===role&&r.module===moduleForPath(section.path))
               const level = cell?(draft[key(cell)]??cell.level):permissionMatrixLevel(role, section)
@@ -144,6 +147,7 @@ export default function RolePermissionMatrix() {
 
     <div className="permission-matrix-notes">
       <p>ค่าเริ่มต้นคง Role และสิทธิ์เดิมทั้งหมด • Owner, System &amp; Access, Activity History และ Data Reconciliation ล็อกไว้เพื่อป้องกันการสูญเสียสิทธิ์ควบคุมระบบ</p>
+      <p>หน้าที่ระบุใต้หัวข้อใช้สิทธิ์ร่วมกับโมดูลหลัก โดยคงข้อจำกัดเดิมของแต่ละหน้า • Hotel Maintenance แยกจาก Site Operations และ Defect; คงสิทธิ์เฉพาะ Role ภายในเดิม</p>
       <p>“จัดการ” เปิดฟังก์ชันแก้ไขของโมดูลนั้น โดยคงข้อจำกัดรายรายการ การตรวจข้อมูล และกฎอนุมัติเดิม ไม่รวมการแก้ไฟล์ต้นทางหรือการลบที่สงวนไว้สำหรับ Owner</p>
       <p>การถอนสิทธิ์มีผลกับคำขอใหม่ที่ฐานข้อมูลทันที หน้าที่เปิดอยู่ตรวจสิทธิ์ใหม่เมื่อกลับเข้าแท็บหรือภายใน 30 วินาที • ข้อมูลที่เปิดอ่านไปแล้วไม่สามารถเรียกคืนได้</p>
       <p>Defect Viewer ใช้รหัสเดิม <code>defect_contributor</code> • Defect Contributor ใช้รหัสเดิม <code>defect_editor</code></p>
@@ -174,6 +178,7 @@ export default function RolePermissionMatrix() {
       .permission-matrix-table tbody tr:nth-child(even) td{background:#fafbfd}
       .permission-matrix-table td{text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
       .permission-state{font-size:11px}
+      .permission-section-coverage{display:block;font-size:10px;font-weight:400;color:#657488;margin-top:4px;overflow-wrap:anywhere}
       .permission-matrix-notes{display:grid;gap:5px;padding-top:12px}
       .permission-matrix-notes p{margin:0;font-size:11px;color:#657488;line-height:1.65}
       .permission-matrix-notes b{color:#344b67}

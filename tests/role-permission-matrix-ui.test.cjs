@@ -55,3 +55,18 @@ for(const role of roles){
 assert.equal(a.canAccessPath('purchase','/users'),false)
 assert.equal(a.canAccessPath('viewer_editor','/users'),false)
 console.log('Permission Matrix UI labels and role/access regressions passed')
+
+// Hotel Maintenance authorization is independent of reports/defect and fails closed.
+assert.equal(a.moduleForPath('/hotel-maintenance'),'hotel_maintenance')
+assert.match(matrixSrc,/label: 'Hotel Maintenance', path: '\/hotel-maintenance', canManage: canManageHotelMaintenance/)
+for(const role of roles){
+  for(const level of ['none','view','manage']){
+    const snap={revision:1,rows:[{role,module:'hotel_maintenance',level,default_level:'none',locked:false},{role,module:'reports',level:'none',default_level:'none',locked:false}]}
+    const internal=['owner','admin','viewer_editor'].includes(role)
+    assert.equal(a.canAccessPath(role,'/hotel-maintenance',snap),internal&&level!=='none')
+    assert.equal(a.canManageHotelMaintenance(role,snap),internal&&level==='manage')
+    assert.equal(a.canAccessPath(role,'/reports',snap),false)
+  }
+  assert.equal(a.canAccessHotelMaintenance(role,{revision:1,rows:[]}),false)
+}
+console.log('Hotel Maintenance independent permission checks passed')

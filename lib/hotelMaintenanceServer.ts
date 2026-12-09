@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { readPermissionSnapshot } from '@/lib/permissionServer'
 import { canAccessHotelMaintenance, canManageHotelMaintenance, resolveAccessRole } from '@/lib/accessControl'
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://wtqubwdduzedmcvyhbgs.supabase.co'
@@ -41,13 +42,15 @@ export async function authorizeHotelMaintenance(request: NextRequest, mode: 'vie
   if (!role) {
     return { error: hmJson({ error: 'forbidden' }, 403) }
   }
-  const allowed = mode === 'manage'
-    ? canManageHotelMaintenance(role, null)
-    : canAccessHotelMaintenance(role, null)
+  let snapshot
+  try { snapshot = await readPermissionSnapshot(client) }
+  catch { return { error: hmJson({ error: 'permission_check_unavailable' }, 503) } }
+  const canManage = canManageHotelMaintenance(role, snapshot)
+  const allowed = mode === 'manage' ? canManage : canAccessHotelMaintenance(role, snapshot)
   if (!allowed) {
     return { error: hmJson({ error: 'forbidden' }, 403) }
   }
-  return { client, role, userId: user.id }
+  return { client, role, userId: user.id, canManage }
 }
 
 export function mapHotelMaintenanceError(error: unknown) {
