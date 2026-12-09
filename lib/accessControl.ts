@@ -57,8 +57,9 @@ function legacyCanAccessPath(role:AccessRole,path:string){
 }
 
 export function defaultPathForRole(role:AccessRole,snapshot?:PermissionSnapshot|null){
-  const paths=role==='defect_contributor'||role==='defect_editor'?['/defect-flow','/hotel-room-status','/']:['/','/defect-flow','/hotel-room-status']
-  return [...paths,'/hotel-work-plan','/schedule','/reports','/materials','/procurement','/calendar','/reports/labour','/presentation','/hotel-maintenance'].find(p=>canAccessPath(role,p,snapshot))||'/no-access'
+  // Retired pages retain historical DB permissions but must never be selected as a landing route.
+  const paths=role==='defect_contributor'||role==='defect_editor'?['/defect-flow','/']:['/','/defect-flow']
+  return [...paths,'/schedule','/reports','/materials','/procurement','/reports/labour','/presentation','/hotel-maintenance','/contact-book'].find(p=>canAccessPath(role,p,snapshot))||'/no-access'
 }
 
 export function canEditSiteOperations(role:AccessRole|null,snapshot?:PermissionSnapshot|null){

@@ -34,20 +34,20 @@ export const MATRIX_ROLES: readonly AccessRole[] = [
 ]
 
 export const MATRIX_SECTIONS: readonly PermissionSection[] = [
-  {label: 'Dashboard', path: '/', ownerManaged: true, coverage: 'Wallpaper'},
-  {label: 'Executive Presentation', path: '/presentation', ownerManaged: true, coverage: 'Condo Defect Presentation · Site Photos'},
+  {label: 'Dashboard', path: '/', ownerManaged: true, coverage: 'ใช้สิทธิ์ร่วม: Wallpaper (/wallpaper)'},
+  {label: 'Executive Presentation', path: '/presentation', ownerManaged: true, coverage: 'ใช้สิทธิ์ร่วม: Condo Defect Presentation · Site Photos'},
   {label: 'Schedule / Plan vs Actual', path: '/schedule', canManage: canEditSchedule},
-  {label: 'Site Operations', path: '/reports', canManage: canEditSiteOperations, coverage: 'Daily / Weekly Reports · Project Details · New / Edit / Quick Report'},
-  {label: 'Defect Report / Flow', path: '/defect-flow', canManage: canEditDefect, coverage: 'Condo / Common Defect · Work Order / Contractor Quality (เฉพาะ Role ภายในเดิม)'},
+  {label: 'Site Operations', path: '/reports', canManage: canEditSiteOperations, coverage: 'ใช้สิทธิ์ร่วม: Daily / Weekly Reports · Project Details · New / Edit / Quick Report (ทางเข้าเดิมที่ redirect)'},
+  {label: 'Defect Report / Flow', path: '/defect-flow', canManage: canEditDefect, coverage: 'ใช้สิทธิ์ร่วม: Condo / Common Defect · Work Order / Contractor Quality (เฉพาะ Role ภายในเดิม; อ่านอย่างเดียว)'},
   {label: 'Hotel Maintenance', path: '/hotel-maintenance', canManage: canManageHotelMaintenance},
   {label: 'วัสดุ / เครื่องมือ', path: '/materials', canManage: canManageMaterialsTools},
   {label: 'Procurement', path: '/procurement', canManage: canEditProcurement},
   {label: 'Contact Book', path: '/contact-book', canManage: (role) => role === 'owner' || role === 'purchase'},
-  {label: 'Work Calendar', path: '/calendar', canManage: canEditCalendar},
+  {label: 'Work Calendar', path: '/calendar', canManage: canEditCalendar, coverage: 'หน้าจอเลิกใช้งาน — คงสิทธิ์ระบบ Calendar เดิม ไม่เปิดหน้าเว็บกลับมา'},
   {label: 'Labour / Payroll', path: '/reports/labour', canManage: canManageLabour},
   {label: 'System & Access', path: '/users', ownerManaged: true},
   {label: 'Activity History', path: '/users?tab=activity', readOnly: true},
-  {label: 'Data Reconciliation', path: '/data-health', ownerManaged: true, coverage: 'Photo Mapping · Data Health'},
+  {label: 'Data Reconciliation', path: '/data-health', ownerManaged: true, coverage: 'ใช้สิทธิ์ร่วม (Owner เท่านั้น): Photo Mapping · Data Health · Agent Security QA'},
 ]
 
 export function permissionMatrixLevel(role: AccessRole, section: PermissionSection): PermissionLevel {
@@ -98,6 +98,8 @@ export default function RolePermissionMatrix() {
       <div>
         <h2 id="permission-matrix-title">Role Permission Matrix</h2>
         <p>แก้ไขได้เฉพาะ Owner • เลือกสิทธิ์ ตรวจรายการเปลี่ยนแปลง แล้วกดยืนยันบันทึก</p>
+        <p>หน้าที่ระบุว่าใช้สิทธิ์ร่วมกันจะเปลี่ยนพร้อมกันตามโมดูลเดิม ไม่ใช่สิทธิ์ข้อมูลแยกรายหน้า</p>
+        <p>Login, Account/Reset Password, No Access และ Agent Access Test ใช้กฎความปลอดภัยของระบบเดิม ไม่ใช่สิทธิ์ธุรกิจที่เปิดให้แก้ไข ส่วน Agent SOP Preview ใช้ได้เฉพาะ Preview</p>
       </div>
       <span className="permission-matrix-count">7 Roles · {MATRIX_SECTIONS.length} Sections</span>
     </div>

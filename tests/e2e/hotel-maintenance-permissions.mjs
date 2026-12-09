@@ -191,6 +191,28 @@ try{
   evidence.push({role:'owner',matrix_ui:'PASS',protected_cells:'PASS',non_owner_save_denied:'PASS'})
   for(const role of ['admin','viewer_editor'])for(const level of ['manage','view','none']){await setLevel(role,level);await check(role,level,true)}
   for(const role of ['viewer','purchase','defect_contributor','defect_editor'])await check(role,'none',role==='viewer')
+  // Simulate a role granted only Hotel Maintenance while retired legacy rights remain.
+  // This runs AFTER the existing 7-role checks; only disposable local fixtures are changed.
+  sql("INSERT INTO private.role_permission_matrix(role,module,level,default_level,locked) SELECT 'admin',module,CASE WHEN module IN ('hotel','workplan','calendar') THEN 'view' ELSE 'none' END,'none',false FROM private.role_permission_matrix WHERE role='viewer' AND module<>'hotel_maintenance' ON CONFLICT(role,module) DO UPDATE SET level=excluded.level; UPDATE private.role_permission_revision SET revision=revision+1 WHERE id;")
+  await setLevel('admin','view')
+  const onlyHeaders={Authorization:'Bearer '+users.admin.token}
+  const deniedDashboard=await fetch(APP+'/api/access-control?path=%2F',{headers:onlyHeaders})
+  assert.equal(deniedDashboard.status,403)
+  assert.equal((await deniedDashboard.json()).redirect,'/hotel-maintenance')
+  const onlyContext=await browser.newContext({viewport:{width:1440,height:960}})
+  try{
+    await onlyContext.route('**/*',route=>[APP,DB].includes(new URL(route.request().url()).origin)?route.continue():route.abort('blockedbyclient'))
+    const page=await onlyContext.newPage()
+    await page.goto(APP+'/login',{waitUntil:'domcontentloaded'})
+    await page.getByPlaceholder('เช่น USER01').fill(users.admin.email)
+    await page.getByPlaceholder('กรอกรหัสผ่าน').fill(password)
+    await page.getByRole('button',{name:'เข้าสู่ระบบ'}).click()
+    await page.waitForURL(x=>x.pathname==='/hotel-maintenance',{timeout:45000})
+    await page.getByText(label,{exact:true}).first().waitFor({timeout:30000})
+    await page.screenshot({path:'tests/e2e/artifacts/hm-admin-only-landing.png',fullPage:true})
+  }finally{await onlyContext.close()}
+  evidence.push({role:'admin',hotel_maintenance_only_landing:'PASS',retired_legacy_permissions:'PRESERVED'})
+  console.log('PASS_HM_ONLY_ACTIVE_LANDING')
   writeFileSync('tests/e2e/artifacts/hm-results.json',JSON.stringify({scope:'isolated Supabase Local; actual HM migrations; synthetic accounts and ticket; owner matrix UI and actual save RPC included; local matrix audit fixture',commit:process.env.GITHUB_SHA,results:evidence},null,2))
   console.log('PASS_HM_LOCAL_PERMISSION_E2E')
 }finally{await browser.close()}
