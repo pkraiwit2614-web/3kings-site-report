@@ -135,10 +135,15 @@ try{
           const importButton=page.getByRole('button',{name:'นำเข้าแชท LINE ย้อนหลัง'})
           assert.equal(await importButton.count(),manage?1:0)
         }else{
-          await Promise.race([
-            page.waitForURL(x=>x.pathname==='/no-access',{timeout:30000}),
-            page.getByText('ไม่มีสิทธิ์เข้าถึง Hotel Maintenance',{exact:true}).waitFor()
-          ])
+          // AccessBoundary redirects denied routes to the server-selected allowed landing page.
+          const routeGate=await fetch(APP+'/api/access-control?path=%2Fhotel-maintenance',{headers})
+          const gate=await routeGate.json()
+          assert.equal(routeGate.status,403,'direct route authorization')
+          assert.equal(gate.allowed,false)
+          assert.ok(gate.redirect&&gate.redirect!=='/hotel-maintenance'&&gate.redirect!=='/login')
+          await page.waitForURL(x=>x.pathname===gate.redirect,{timeout:30000,waitUntil:'domcontentloaded'})
+          await page.locator('body').waitFor()
+          await page.getByText('กำลังตรวจสอบสิทธิ์…',{exact:true}).waitFor({state:'hidden'})
           assert.equal(await page.locator('a[href="/hotel-maintenance"]').count(),0,'denied navigation')
           assert.equal(await page.getByText(label,{exact:true}).count(),0)
         }
