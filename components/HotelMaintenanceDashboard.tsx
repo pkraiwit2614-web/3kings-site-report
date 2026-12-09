@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import PageHeader from '@/components/PageHeader'
 import { getSupabase } from '@/lib/supabase'
 import {
   CATEGORY_LABELS,
@@ -303,8 +304,28 @@ export default function HotelMaintenanceDashboard() {
   )
 
   return (
-    <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
+    <div className="hm-page stack-lg">
       <style>{`
+        @media screen {
+          .hm-page .hm-actions {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+          .hm-page .hm-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}
+          .hm-page .hm-kpis button {text-align:left;padding:12px;cursor:pointer;min-width:0}
+          .hm-page .hm-kpis button[aria-pressed=true],.hm-page .hm-tabs button[aria-pressed=true] {outline:2px solid var(--navy-3);outline-offset:-2px}
+          .hm-page .hm-tabs {display:flex;gap:6px;flex-wrap:wrap}
+          .hm-page .hm-filters {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+          .hm-page .hm-filters input,.hm-page .hm-filters select {min-width:140px;max-width:100%;flex:1}
+          .hm-page .hm-table {max-height:65vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+          .hm-page .hm-table table {border-collapse:separate;border-spacing:0;min-width:820px}
+          .hm-page .hm-table th {position:sticky;top:0;z-index:2;background:#eef3f8;color:#40536d}
+          .hm-page .hm-table td {font-size:12px;line-height:1.45}
+          .hm-page .hm-table td div+div {margin-top:3px}
+          .hm-page .hm-urgency {font-weight:800;display:block;margin-top:4px}
+          .hm-page .hm-urgency[data-urgency=urgent] {color:#b42318}
+          .hm-page .hm-urgency[data-urgency=high] {color:#a65a08}
+          .hm-page .hm-urgency[data-urgency=normal] {color:#334155}
+          .hm-page .hm-urgency[data-urgency=low] {color:#667085}
+          @media(max-width:760px){.hm-page .hm-filters{display:grid;grid-template-columns:1fr 1fr}.hm-page .hm-filters input{grid-column:1/-1;width:100%}.hm-page .hm-filters select{min-width:0;width:100%}.hm-page .hm-table{max-height:60vh}}
+        }
         @media print {
           @page { size: A4 landscape; margin: 10mm; }
           .no-print { display: none !important; }
@@ -318,52 +339,14 @@ export default function HotelMaintenanceDashboard() {
         }
       `}</style>
 
-      {/* Header */}
-      <div className="no-print flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-slate-900">Hotel Maintenance — ทะเบียนติดตามงานแจ้งซ่อมโรงแรม</h1>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-              แยกอิสระจาก Defect Flow &amp; Work Order
-            </span>
+      {/* Header: same page style as Defect Report */}
+      <div className="no-print">
+        <PageHeader title="Hotel Maintenance" subtitle={`ทะเบียนติดตามงานแจ้งซ่อมโรงแรม · อัปเดต ${formatBangkokDateTime(snapshot?.generated_at)}`} action={
+          <div className="hm-actions">
+            <button type="button" className="button" onClick={() => window.print()}>พิมพ์ / PDF</button>
+            <button type="button" className="button" onClick={() => void loadSnapshot()} disabled={loading}>{loading ? 'กำลังโหลด...' : 'รีเฟรช'}</button>
           </div>
-          <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-600">
-            <span>
-              LINE Auto-Capture:{' '}
-              <strong className={snapshot?.source_status.line_enabled ? 'text-emerald-700' : 'text-amber-700'}>
-                {snapshot?.source_status.line_enabled ? 'ACTIVE (Above Defect Allowlist)' : 'PAUSED'}
-              </strong>
-            </span>
-            <span>•</span>
-            <span>LINE Auto-Reply: <strong className="text-slate-800">OFF (รับข้อมูลอย่างเดียว)</strong></span>
-            <span>•</span>
-            <span>อัปเดตล่าสุด: {formatBangkokDateTime(snapshot?.generated_at)}</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowReconcile(true)}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
-          >
-            นำเข้าแชท LINE ย้อนหลัง (Reconcile)
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-900 hover:bg-slate-800 text-white"
-          >
-            พิมพ์ / Export PDF (A4 แนวนอน)
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadSnapshot()}
-            disabled={loading}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800"
-          >
-            {loading ? 'กำลังโหลด...' : 'รีเฟรช'}
-          </button>
-        </div>
+        } />
       </div>
 
       {error && (
@@ -374,81 +357,45 @@ export default function HotelMaintenanceDashboard() {
 
       {/* KPI Cards */}
       {snapshot && (
-        <div className="no-print grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+        <div className="no-print hm-kpis">
           {[
             { key: 'all', label: 'งานทั้งหมด', value: snapshot.counts.tickets, cls: 'border-slate-200 bg-white' },
             { key: 'open', label: 'งานค้างทั้งหมด', value: snapshot.counts.tickets - snapshot.counts.closed_tickets, cls: 'border-amber-200 bg-amber-50/50' },
             { key: 'no_response', label: 'ยังไม่ตอบรับ', value: snapshot.counts.no_response, cls: 'border-rose-200 bg-rose-50/60' },
             { key: 'urgent', label: 'เร่งด่วน', value: snapshot.counts.urgent_or_high, cls: 'border-red-200 bg-red-50/60' },
-            { key: 'scheduled', label: 'มีวันนัดหมาย', value: snapshot.counts.scheduled, cls: 'border-indigo-200 bg-indigo-50/50' },
             { key: 'repair_reported', label: 'แจ้งซ่อมแล้ว รอตรวจ', value: snapshot.counts.repair_reported, cls: 'border-sky-200 bg-sky-50/60' },
             { key: 'closed', label: 'ปิดงานแล้ว', value: snapshot.counts.closed_tickets, cls: 'border-emerald-200 bg-emerald-50/50' },
-            { key: 'queue', label: 'AI Review Queue', value: snapshot.counts.review_queue_open, cls: 'border-purple-200 bg-purple-50/60' }
           ].map((card) => (
             <button
               key={card.key}
               type="button"
               onClick={() => {
-                if (card.key === 'queue') {
-                  setTab('review_queue')
-                } else {
-                  setTab('register')
-                  setQuickFilter(card.key as QuickFilter)
-                }
-              }}
-              className={`text-left p-3 rounded-xl border transition shadow-sm hover:shadow ${card.cls} ${
-                (card.key !== 'queue' && tab === 'register' && quickFilter === card.key) || (card.key === 'queue' && tab === 'review_queue')
-                  ? 'ring-2 ring-blue-500'
-                  : ''
-              }`}
-            >
-              <div className="text-[11px] text-slate-600 truncate">{card.label}</div>
-              <div className="text-2xl font-bold text-slate-900 mt-0.5">{card.value}</div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Responsibility Breakdown Strip */}
-      {snapshot && (
-        <div className="no-print bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-slate-700 mr-1">แยกผู้รับผิดชอบ (งานค้าง):</span>
-          {(Object.keys(RESPONSIBILITY_LABELS) as ResponsibilityParty[]).map((party) => (
-            <button
-              key={party}
-              type="button"
-              onClick={() => {
                 setTab('register')
-                setResponsibilityFilter(responsibilityFilter === party ? 'all' : party)
+                setQuickFilter(card.key as QuickFilter)
               }}
-              className={`px-2.5 py-1 rounded-full border transition ${
-                responsibilityFilter === party
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
+              className="kpi"
+              aria-pressed={tab === 'register' && quickFilter === card.key}
             >
-              {RESPONSIBILITY_LABELS[party]}: <strong>{responsibilitySummary[party]}</strong>
+              <span>{card.label}</span>
+              <b>{card.value}</b>
             </button>
           ))}
         </div>
       )}
 
       {/* Tabs */}
-      <div className="no-print flex items-center gap-2 border-b border-slate-200">
+      <div className="no-print hm-tabs">
         {[
           { id: 'register', label: `ทะเบียนงานแจ้งซ่อม (${filteredTickets.length})` },
-          { id: 'review_queue', label: `AI Review Queue (${openQueueItems.length})` },
-          { id: 'report', label: 'รายงานสรุปอัตโนมัติ (แยกประเภทช่าง)' }
+          { id: 'review_queue', label: `รอตรวจสอบ (${openQueueItems.length})` },
+          { id: 'report', label: 'รายงานสรุป' }
         ].map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id as ActiveTab)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition ${
-              tab === t.id
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
+            className="button"
+            aria-pressed={tab === t.id}
           >
             {t.label}
           </button>
@@ -459,7 +406,7 @@ export default function HotelMaintenanceDashboard() {
       {tab === 'register' && (
         <div className="no-print space-y-3">
           {/* Filters */}
-          <div className="bg-white border border-slate-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div className="hm-filters toolbar">
             <input
               type="text"
               value={search}
@@ -500,8 +447,9 @@ export default function HotelMaintenanceDashboard() {
             </select>
           </div>
 
+          <div className="hm-actions"><label htmlFor="hm-status-filter">สถานะ:</label><select id="hm-status-filter" value={quickFilter} onChange={(e) => setQuickFilter(e.target.value as QuickFilter)}><option value="all">ทั้งหมด</option><option value="open">งานค้าง</option><option value="no_response">ยังไม่ตอบรับ</option><option value="urgent">เร่งด่วน</option><option value="scheduled">มีนัดหมาย</option><option value="repair_reported">ซ่อมแล้วรอตรวจ</option><option value="closed">ปิดงานแล้ว</option></select></div>
           {/* Table */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
+          <div className="hm-table table-wrap">
             <table className="w-full text-sm text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600 uppercase">
                 <tr>
@@ -520,7 +468,7 @@ export default function HotelMaintenanceDashboard() {
                     <td className="px-3 py-3 whitespace-nowrap">
                       <div className="font-bold text-slate-900">{t.case_key}</div>
                       <div className="text-xs text-slate-500">{formatBangkokDateTime(t.reported_at)}</div>
-                      <span className={`inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded font-medium ${urgencyBadgeStyle(t.urgency)}`}>
+                      <span className="hm-urgency" data-urgency={t.urgency}>
                         {URGENCY_LABELS[t.urgency]}
                       </span>
                     </td>
@@ -534,9 +482,6 @@ export default function HotelMaintenanceDashboard() {
                       {t.details && t.details !== t.title && (
                         <div className="text-xs text-slate-600 line-clamp-2 mt-0.5">{t.details}</div>
                       )}
-                      <div className="text-[11px] text-slate-400 mt-1">
-                        หลักฐานข้อความ: {t.messages?.length || 0} รายการ {t.followup_count > 0 ? `• ติดตาม ${t.followup_count} ครั้ง` : ''}
-                      </div>
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <span className={`inline-block text-xs px-2 py-0.5 rounded-full border ${responseBadgeStyle(t.response_status)}`}>
@@ -553,6 +498,7 @@ export default function HotelMaintenanceDashboard() {
                       <div className="text-[11px] text-slate-500 mt-1">
                         อายุงาน: {formatDurationBetween(t.reported_at, t.closed_at)}
                       </div>
+                      {t.repair_reported_at && <div className="muted small">แจ้งซ่อมเสร็จ: {formatBangkokDateTime(t.repair_reported_at)}</div>}
                       {t.scheduled_at && (
                         <div className="text-[11px] text-indigo-700 font-medium mt-0.5">
                           นัด: {formatBangkokDateTime(t.scheduled_at)}
@@ -568,9 +514,6 @@ export default function HotelMaintenanceDashboard() {
                       ) : (
                         <div className="text-xs text-slate-400 mt-0.5">ยังไม่มอบหมายทีม</div>
                       )}
-                      {t.handoff_reason && (
-                        <div className="text-[11px] text-amber-700 mt-0.5 line-clamp-1">เหตุผลส่งต่อ: {t.handoff_reason}</div>
-                      )}
                     </td>
                     <td className="px-3 py-3 text-right whitespace-nowrap">
                       <button
@@ -578,7 +521,7 @@ export default function HotelMaintenanceDashboard() {
                         onClick={() => openTicketModal(t)}
                         className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800"
                       >
-                        ตรวจ / มอบหมาย
+                        รายละเอียด
                       </button>
                     </td>
                   </tr>
@@ -598,7 +541,8 @@ export default function HotelMaintenanceDashboard() {
 
       {/* TAB 2: AI REVIEW QUEUE */}
       {tab === 'review_queue' && (
-        <div className="no-print space-y-3">
+        <div className="no-print stack">
+          <div className="hm-actions"><button type="button" className="button" onClick={() => setShowReconcile(true)}>นำเข้าแชท LINE ย้อนหลัง</button></div>
           <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 text-xs text-purple-900">
             <strong>นโยบายความปลอดภัย AI:</strong> AI ทำหน้าที่วิเคราะห์และเสนอรายการเท่านั้น ห้ามปิดงานอัตโนมัติ ห้ามกำหนดผู้รับผิดชอบหรือกำลังคนโดยไม่มีผู้ควบคุมงานยืนยัน
           </div>
