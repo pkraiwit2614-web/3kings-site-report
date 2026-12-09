@@ -82,7 +82,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const nav = useMemo<NavItem[]>(() => {
     if(!presentationRole)return []
     const candidates=presentationRole==='owner'?[...standardNav,['/users','System & Access'] as NavItem]:standardNav
-    return candidates.filter(([href])=>href!=='/calendar'&&canAccessPath(presentationRole,href))
+    const permitted=candidates.filter(([href])=>href!=='/calendar'&&canAccessPath(presentationRole,href))
+    // Keep existing Hotel Maintenance access if a custom role cannot open Defect Flow.
+    if(canAccessPath(presentationRole,'/hotel-maintenance')&&!canAccessPath(presentationRole,'/defect-flow'))permitted.push(['/hotel-maintenance','Defect Report'])
+    return permitted
   }, [presentationRole,permissionRevision])
   const mobileOrderedNav = useMemo<NavItem[]>(() => {
     const priority = MOBILE_PRIORITY_PATHS.flatMap((href) => {
