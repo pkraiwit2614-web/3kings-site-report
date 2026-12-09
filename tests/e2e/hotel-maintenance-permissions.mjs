@@ -126,6 +126,12 @@ try{
         if(allowed){
           await page.getByText(label,{exact:true}).first().waitFor()
           assert.ok(await page.locator('a[href="/hotel-maintenance"]').count()>0,'HM navigation missing')
+          await page.getByRole('button',{name:'รายละเอียด',exact:true}).first().click()
+          const save=page.getByRole('button',{name:'บันทึกการอัปเดต',exact:true})
+          await save.waitFor()
+          assert.equal(await save.isEnabled(),manage,'ticket edit control permission')
+          await page.getByRole('button',{name:'ยกเลิก',exact:true}).click()
+          await page.getByRole('button',{name:/^รอตรวจสอบ \(/}).click()
           const importButton=page.getByRole('button',{name:'นำเข้าแชท LINE ย้อนหลัง'})
           assert.equal(await importButton.count(),manage?1:0)
         }else{
