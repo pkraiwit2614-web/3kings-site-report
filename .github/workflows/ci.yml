@@ -299,6 +299,16 @@ jobs:
           exit 1
       - name: Test real Viewer login, UI, API and PostgreSQL RLS
         run: node tests/e2e/local-viewer-browser.mjs
+      - name: Hotel Maintenance actual migrations, authenticated browser, API and RPC QA
+        run: node tests/e2e/hotel-maintenance-permissions.mjs
+      - name: Archive Hotel Maintenance synthetic permission evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hotel-maintenance-permission-e2e
+          path: tests/e2e/artifacts/hm-*
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Contractor Quality real-browser Print Preview (synthetic local data only)
         run: node tests/e2e/contractor-quality-print-preview.mjs
       - name: Archive Contractor Quality screen and A4 landscape print preview
