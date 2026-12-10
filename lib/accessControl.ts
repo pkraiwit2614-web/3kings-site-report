@@ -79,14 +79,14 @@ export function canAccessWorkOrder(role:AccessRole|null,snapshot?:PermissionSnap
   return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'defect','view',true,snapshot))
 }
 
-// Isolated Hotel Maintenance module: internal 3 Kings management/supervisors only.
-// Never grants access to external hotel roles, Defect Flow, or Work Order mutations.
+// Hotel Maintenance uses its own Owner-configured matrix cells for all recognized roles.
+// No fallback access or change to Defect Flow / Work Order permissions.
 export function canAccessHotelMaintenance(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
-  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'hotel_maintenance','view',false,snapshot))
+  return permissionDecision(role,'hotel_maintenance','view',false,snapshot)
 }
 
 export function canManageHotelMaintenance(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
-  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'hotel_maintenance','manage',false,snapshot))
+  return permissionDecision(role,'hotel_maintenance','manage',false,snapshot)
 }
 
 export function canEditDefect(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
