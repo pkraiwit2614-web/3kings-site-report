@@ -62,12 +62,17 @@ assert.match(matrixSrc,/label: 'Hotel Maintenance', path: '\/hotel-maintenance',
 for(const role of roles){
   for(const level of ['none','view','manage']){
     const snap={revision:1,rows:[{role,module:'hotel_maintenance',level,default_level:'none',locked:false},{role,module:'reports',level:'none',default_level:'none',locked:false}]}
-    const internal=['owner','admin','viewer_editor'].includes(role)
-    assert.equal(a.canAccessPath(role,'/hotel-maintenance',snap),internal&&level!=='none')
-    assert.equal(a.canManageHotelMaintenance(role,snap),internal&&level==='manage')
+    assert.equal(a.canAccessPath(role,'/hotel-maintenance',snap),level!=='none')
+    assert.equal(a.canManageHotelMaintenance(role,snap),level==='manage')
     assert.equal(a.canAccessPath(role,'/reports',snap),false)
   }
   assert.equal(a.canAccessHotelMaintenance(role,{revision:1,rows:[]}),false)
+}
+assert.equal(a.canAccessHotelMaintenance(null,{revision:1,rows:[]}),false)
+assert.equal(a.canManageHotelMaintenance(null,{revision:1,rows:[]}),false)
+for(const role of roles.filter(r=>r!=='owner')){
+  const hm={revision:1,rows:[{role,module:'hotel_maintenance',level:'manage',default_level:'view',locked:false}]}
+  for(const p of ['/','/defect-flow','/work-order','/contractor-quality','/reports','/reports/labour','/materials','/procurement','/users','/data-health'])assert.equal(a.canAccessPath(role,p,hm),a.canAccessPath(role,p,null),role+' unchanged '+p)
 }
 console.log('Hotel Maintenance independent permission checks passed')
 

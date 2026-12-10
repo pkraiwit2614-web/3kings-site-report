@@ -149,7 +149,7 @@ export default function RolePermissionMatrix() {
 
     <div className="permission-matrix-notes">
       <p>ค่าเริ่มต้นคง Role และสิทธิ์เดิมทั้งหมด • Owner, System &amp; Access, Activity History และ Data Reconciliation ล็อกไว้เพื่อป้องกันการสูญเสียสิทธิ์ควบคุมระบบ</p>
-      <p>หน้าที่ระบุใต้หัวข้อใช้สิทธิ์ร่วมกับโมดูลหลัก โดยคงข้อจำกัดเดิมของแต่ละหน้า • Hotel Maintenance แยกจาก Site Operations และ Defect; คงสิทธิ์เฉพาะ Role ภายในเดิม</p>
+      <p>หน้าที่ระบุใต้หัวข้อใช้สิทธิ์ร่วมกับโมดูลหลัก โดยคงข้อจำกัดเดิมของแต่ละหน้า • Hotel Maintenance แยกจาก Site Operations และ Defect; Owner กำหนดสิทธิ์ ดู / จัดการ / ไม่มีสิทธิ์ ได้ทุก Role ที่ไม่ใช่ Owner</p>
       <p>“จัดการ” เปิดฟังก์ชันแก้ไขของโมดูลนั้น โดยคงข้อจำกัดรายรายการ การตรวจข้อมูล และกฎอนุมัติเดิม ไม่รวมการแก้ไฟล์ต้นทางหรือการลบที่สงวนไว้สำหรับ Owner</p>
       <p>การถอนสิทธิ์มีผลกับคำขอใหม่ที่ฐานข้อมูลทันที หน้าที่เปิดอยู่ตรวจสิทธิ์ใหม่เมื่อกลับเข้าแท็บหรือภายใน 30 วินาที • ข้อมูลที่เปิดอ่านไปแล้วไม่สามารถเรียกคืนได้</p>
       <p>Defect Viewer ใช้รหัสเดิม <code>defect_contributor</code> • Defect Contributor ใช้รหัสเดิม <code>defect_editor</code></p>

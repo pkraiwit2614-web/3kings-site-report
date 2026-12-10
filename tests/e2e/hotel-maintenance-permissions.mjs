@@ -20,6 +20,9 @@ function sql(input) {
 }
 const migration=name=>readFileSync('supabase/migrations/'+name,'utf8')
 const hmMigration=migration('20261209140400_hotel_maintenance_permission_matrix.sql')
+const unlockMigration=migration('20261210164100_hotel_maintenance_unlock_role_matrix.sql')
+const newlyUnlocked=['viewer','purchase','defect_contributor','defect_editor']
+const editable=['admin','viewer_editor',...newlyUnlocked]
 // Extract the existing owner-only save/history RPC verbatim, without running its unrelated
 // production policy migration. Test-only fixtures provide its audit tables.
 const matrixMigration=migration('20261014231301_editable_role_permission_matrix_preserve_defaults.sql')
@@ -41,6 +44,11 @@ const initial=sql([
   'DO $$ BEGIN IF (SELECT count(*) FROM private.role_permission_matrix WHERE module=\'hotel_maintenance\')<>7 THEN RAISE EXCEPTION \'HM_ROW_COUNT\'; END IF; IF (SELECT revision FROM private.role_permission_revision)<>(SELECT revision+1 FROM hm_revision_before) THEN RAISE EXCEPTION \'HM_REVISION\'; END IF; END $$;',
   hmMigration,
   'DO $$ BEGIN IF (SELECT revision FROM private.role_permission_revision)<>(SELECT revision+1 FROM hm_revision_before) THEN RAISE EXCEPTION \'HM_IDEMPOTENCE\'; END IF; IF EXISTS ((SELECT * FROM hm_before EXCEPT SELECT * FROM private.role_permission_matrix WHERE module<>\'hotel_maintenance\') UNION ALL (SELECT * FROM private.role_permission_matrix WHERE module<>\'hotel_maintenance\' EXCEPT SELECT * FROM hm_before)) THEN RAISE EXCEPTION \'HM_UNRELATED_MATRIX_CHANGE\'; END IF; END $$;',
+  'CREATE TEMP TABLE hm_unlock_before AS SELECT * FROM private.role_permission_matrix;',
+  unlockMigration,
+  "DO $ BEGIN IF (SELECT count(*) FROM private.role_permission_matrix WHERE module='hotel_maintenance' AND role IN ('viewer','purchase','defect_contributor','defect_editor') AND NOT locked AND level='view' AND default_level='view')<>4 THEN RAISE EXCEPTION 'HM_UNLOCK_DEFAULTS'; END IF; IF (SELECT revision FROM private.role_permission_revision)<>(SELECT revision+2 FROM hm_revision_before) THEN RAISE EXCEPTION 'HM_UNLOCK_REVISION'; END IF; IF EXISTS ((SELECT * FROM hm_unlock_before WHERE module<>'hotel_maintenance' OR role IN ('owner','admin','viewer_editor') EXCEPT SELECT * FROM private.role_permission_matrix WHERE module<>'hotel_maintenance' OR role IN ('owner','admin','viewer_editor')) UNION ALL (SELECT * FROM private.role_permission_matrix WHERE module<>'hotel_maintenance' OR role IN ('owner','admin','viewer_editor') EXCEPT SELECT * FROM hm_unlock_before WHERE module<>'hotel_maintenance' OR role IN ('owner','admin','viewer_editor'))) THEN RAISE EXCEPTION 'HM_UNLOCK_UNRELATED_CHANGE'; END IF; END $;",
+  unlockMigration,
+  "DO $ BEGIN IF (SELECT revision FROM private.role_permission_revision)<>(SELECT revision+2 FROM hm_revision_before) THEN RAISE EXCEPTION 'HM_UNLOCK_IDEMPOTENCE'; END IF; END $;",
   "INSERT INTO public.hotel_maintenance_sources(source_id,source_kind) VALUES ('hm-ci-import','manual_import');",
   "INSERT INTO public.hotel_maintenance_tickets(ticket_id,case_key,source_id,location,title,reported_at) VALUES ('"+ticket+"','HM-CI-001','hm-ci-import','T001','"+label+"',now());",
   "CREATE TABLE private.role_permission_history(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, revision bigint NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(),changed_by uuid NOT NULL,changes jsonb NOT NULL);",
@@ -72,7 +80,7 @@ for(const r of ['owner','admin','viewer_editor','viewer','purchase','defect_cont
 const evidence=[]
 mkdirSync('tests/e2e/artifacts',{recursive:true})
 async function setLevel(role,level) {
-  assert.ok(['admin','viewer_editor'].includes(role)&&['none','view','manage'].includes(level))
+  assert.ok(editable.includes(role)&&['none','view','manage'].includes(level))
   const before=await users.owner.client.rpc('role_permission_matrix_read')
   assert.ok(!before.error,'OWNER_MATRIX_READ')
   const changed=await users.owner.client.rpc('role_permission_matrix_save',{
@@ -156,9 +164,16 @@ try{
   await check('owner','manage',true)
   const matrix=await users.owner.client.rpc('role_permission_matrix_read')
   assert.ok(!matrix.error)
-  for(const role of ['owner','viewer','purchase','defect_contributor','defect_editor']){
-    const locked=await users.owner.client.rpc('role_permission_matrix_save',{p_expected_revision:matrix.data.revision,p_changes:[{role,module:'hotel_maintenance',level:role==='owner'?'none':'manage'}]})
-    assert.match(locked.error?.message||'',/PROTECTED_PERMISSION/)
+  const locked=await users.owner.client.rpc('role_permission_matrix_save',{p_expected_revision:matrix.data.revision,p_changes:[{role:'owner',module:'hotel_maintenance',level:'none'}]})
+  assert.match(locked.error?.message||'',/PROTECTED_PERMISSION/)
+  for(const role of newlyUnlocked){
+    const cell=matrix.data.rows.find(r=>r.role===role&&r.module==='hotel_maintenance')
+    assert.equal(cell.locked,false)
+    assert.equal(cell.level,'view')
+    assert.equal(cell.default_level,'view')
+    await check(role,'view',true)
+    const forbidden=await users[role].client.rpc('role_permission_matrix_save',{p_expected_revision:matrix.data.revision,p_changes:[{role,module:'hotel_maintenance',level:'manage'}]})
+    assert.match(forbidden.error?.message||'',/OWNER_ONLY/)
   }
   const nonOwner=await users.admin.client.rpc('role_permission_matrix_save',{p_expected_revision:matrix.data.revision,p_changes:[{role:'admin',module:'hotel_maintenance',level:'none'}]})
   assert.match(nonOwner.error?.message||'',/OWNER_ONLY/)
@@ -179,18 +194,26 @@ try{
     await row.waitFor()
     const selects=row.locator('select')
     await selects.first().waitFor()
-    assert.equal(await selects.count(),2,'expected exactly two editable internal cells')
+    assert.equal(await selects.count(),6,'expected all six non-owner Hotel Maintenance cells editable')
     await selects.first().selectOption('view')
+    await row.getByLabel('Viewer / Hotel Maintenance',{exact:true}).selectOption('manage')
     await page.getByRole('button',{name:/ตรวจสอบก่อนบันทึก/}).click()
     await page.getByRole('button',{name:'ยืนยันบันทึกสิทธิ์'}).click()
     await page.getByText('บันทึกสิทธิ์แล้ว ระบบตรวจสิทธิ์ใหม่ที่ฐานข้อมูลทันที',{exact:true}).waitFor()
     const result=await users.owner.client.rpc('role_permission_matrix_read')
     assert.equal(result.data.rows.find(r=>r.role==='admin'&&r.module==='hotel_maintenance').level,'view')
+    assert.equal(result.data.rows.find(r=>r.role==='viewer'&&r.module==='hotel_maintenance').level,'manage')
     await page.screenshot({path:'tests/e2e/artifacts/hm-owner-matrix.png',fullPage:true})
   }finally{await ownerContext.close()}
   evidence.push({role:'owner',matrix_ui:'PASS',protected_cells:'PASS',non_owner_save_denied:'PASS'})
   for(const role of ['admin','viewer_editor'])for(const level of ['manage','view','none']){await setLevel(role,level);await check(role,level,true)}
-  for(const role of ['viewer','purchase','defect_contributor','defect_editor'])await check(role,'none',role==='viewer')
+  for(const role of newlyUnlocked)for(const level of ['manage','none','view']){await setLevel(role,level);await check(role,level,level!=='view')}
+  // Reapplying the migration must not overwrite an Owner's subsequent permission edit.
+  await setLevel('viewer','none')
+  sql(unlockMigration)
+  const afterReplay=await users.owner.client.rpc('role_permission_matrix_read')
+  assert.equal(afterReplay.data.rows.find(r=>r.role==='viewer'&&r.module==='hotel_maintenance').level,'none')
+  await setLevel('viewer','view')
   // Simulate a role granted only Hotel Maintenance while retired legacy rights remain.
   // This runs AFTER the existing 7-role checks; only disposable local fixtures are changed.
   sql("INSERT INTO private.role_permission_matrix(role,module,level,default_level,locked) SELECT 'admin',module,CASE WHEN module IN ('hotel','workplan','calendar') THEN 'view' ELSE 'none' END,'none',false FROM private.role_permission_matrix WHERE role='viewer' AND module<>'hotel_maintenance' ON CONFLICT(role,module) DO UPDATE SET level=excluded.level; UPDATE private.role_permission_revision SET revision=revision+1 WHERE id;")
