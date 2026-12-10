@@ -93,6 +93,7 @@ export interface HotelMaintenanceReviewItem {
 }
 
 export interface HotelMaintenanceSnapshot {
+  canManage: boolean
   generated_at: string
   source_status: {
     line_enabled: boolean

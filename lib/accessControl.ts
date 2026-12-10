@@ -57,8 +57,9 @@ function legacyCanAccessPath(role:AccessRole,path:string){
 }
 
 export function defaultPathForRole(role:AccessRole,snapshot?:PermissionSnapshot|null){
-  const paths=role==='defect_contributor'||role==='defect_editor'?['/defect-flow','/hotel-room-status','/']:['/','/defect-flow','/hotel-room-status']
-  return [...paths,'/hotel-work-plan','/schedule','/reports','/materials','/procurement','/calendar','/reports/labour','/presentation'].find(p=>canAccessPath(role,p,snapshot))||'/no-access'
+  // Retired pages retain historical DB permissions but must never be selected as a landing route.
+  const paths=role==='defect_contributor'||role==='defect_editor'?['/defect-flow','/']:['/','/defect-flow']
+  return [...paths,'/schedule','/reports','/materials','/procurement','/reports/labour','/presentation','/hotel-maintenance','/contact-book'].find(p=>canAccessPath(role,p,snapshot))||'/no-access'
 }
 
 export function canEditSiteOperations(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
@@ -81,11 +82,11 @@ export function canAccessWorkOrder(role:AccessRole|null,snapshot?:PermissionSnap
 // Isolated Hotel Maintenance module: internal 3 Kings management/supervisors only.
 // Never grants access to external hotel roles, Defect Flow, or Work Order mutations.
 export function canAccessHotelMaintenance(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
-  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'reports','view',true,snapshot))
+  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'hotel_maintenance','view',false,snapshot))
 }
 
 export function canManageHotelMaintenance(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
-  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'reports','view',true,snapshot))
+  return Boolean(role&&['owner','admin','viewer_editor'].includes(role)&&permissionDecision(role,'hotel_maintenance','manage',false,snapshot))
 }
 
 export function canEditDefect(role:AccessRole|null,snapshot?:PermissionSnapshot|null){
@@ -129,6 +130,7 @@ export function moduleForPath(path:string):string|null{
   if(p==='/reports/labour'||p.startsWith('/reports/labour/'))return 'payroll'
   if(p==='/users')return path.includes('tab=activity')?'activity':'users'
   if(p==='/defects'||p.startsWith('/defects/')||p==='/defect-flow'||p==='/work-order'||p==='/contractor-quality')return 'defect'
+  if(p==='/hotel-maintenance')return 'hotel_maintenance'
   if(p==='/hotel-room-status')return 'hotel'
   if(p==='/hotel-work-plan')return 'workplan'
   if(p==='/')return 'dashboard'

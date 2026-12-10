@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import PageHeader from '@/components/PageHeader'
+import useAccessRole from '@/components/useAccessRole'
+import { canAccessHotelMaintenance, canManageHotelMaintenance } from '@/lib/accessControl'
 import { getSupabase } from '@/lib/supabase'
 import {
   CATEGORY_LABELS,
@@ -40,6 +42,9 @@ function responseBadgeStyle(status: ResponseStatus): string {
 
 export default function HotelMaintenanceDashboard() {
   const [snapshot, setSnapshot] = useState<HotelMaintenanceSnapshot | null>(null)
+  const {role,ready} = useAccessRole()
+  const canView = ready && canAccessHotelMaintenance(role)
+  const canManage = canView && snapshot?.canManage === true && canManageHotelMaintenance(role)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<ActiveTab>('register')
@@ -76,6 +81,7 @@ export default function HotelMaintenanceDashboard() {
   }, [])
 
   const loadSnapshot = useCallback(async () => {
+    if (!canView) { setSnapshot(null); setLoading(false); return }
     setLoading(true)
     setError(null)
     try {
@@ -89,11 +95,14 @@ export default function HotelMaintenanceDashboard() {
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
       setSnapshot(data as HotelMaintenanceSnapshot)
     } catch (e) {
+      setSnapshot(null)
+      setSelectedTicket(null)
+      setShowReconcile(false)
       setError(e instanceof Error ? e.message : 'ไม่สามารถโหลดข้อมูล Hotel Maintenance ได้')
     } finally {
       setLoading(false)
     }
-  }, [getToken])
+  }, [getToken,canView])
 
   useEffect(() => {
     void loadSnapshot()
@@ -122,7 +131,7 @@ export default function HotelMaintenanceDashboard() {
   }
 
   const saveTicket = async () => {
-    if (!selectedTicket) return
+    if (!selectedTicket || !canManage) return
     if (editForm.repair_status === 'closed' && !editForm.closure_evidence.trim()) {
       setSaveFeedback('ห้ามปิดงานโดยไม่มีหลักฐานการตรวจรับ กรุณาระบุหลักฐานการปิดงานก่อน')
       return
@@ -168,6 +177,7 @@ export default function HotelMaintenanceDashboard() {
   }
 
   const decideReview = async (item: HotelMaintenanceReviewItem, decision: 'approve_new' | 'approve_link' | 'reject') => {
+    if (!canManage) return
     setReviewBusy(item.message_key)
     try {
       const token = await getToken()
@@ -210,6 +220,7 @@ export default function HotelMaintenanceDashboard() {
   }
 
   const runReconcileImport = async () => {
+    if (!canManage) return
     const parsed = parseRawLineExport(reconcileRaw)
     if (parsed.length === 0) {
       setReconcileResult('ไม่พบข้อความที่ถูกต้อง (รองรับไฟล์ Export LINE .txt หรือ JSON array ที่มี event_at และ text)')
@@ -277,6 +288,9 @@ export default function HotelMaintenanceDashboard() {
     () => (snapshot?.review_queue || []).filter((q) => ['pending', 'proposed', 'error'].includes(q.review_state)),
     [snapshot]
   )
+
+  if (!ready) return <p>กำลังตรวจสอบสิทธิ์…</p>
+  if (!canView) return <p role="alert">ไม่มีสิทธิ์เข้าถึง Hotel Maintenance</p>
 
   return (
     <div className="hm-page stack-lg">
@@ -517,7 +531,7 @@ export default function HotelMaintenanceDashboard() {
       {/* TAB 2: AI REVIEW QUEUE */}
       {tab === 'review_queue' && (
         <div className="no-print stack">
-          <div className="hm-actions"><button type="button" className="button" onClick={() => setShowReconcile(true)}>นำเข้าแชท LINE ย้อนหลัง</button></div>
+          {canManage && <div className="hm-actions"><button type="button" className="button" onClick={() => setShowReconcile(true)}>นำเข้าแชท LINE ย้อนหลัง</button></div>}
           <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 text-xs text-purple-900">
             <strong>นโยบายความปลอดภัย AI:</strong> AI ทำหน้าที่วิเคราะห์และเสนอรายการเท่านั้น ห้ามปิดงานอัตโนมัติ ห้ามกำหนดผู้รับผิดชอบหรือกำลังคนโดยไม่มีผู้ควบคุมงานยืนยัน
           </div>
@@ -558,7 +572,7 @@ export default function HotelMaintenanceDashboard() {
                     )}
                     {q.reason && <div className="text-xs text-slate-600">หมายเหตุระบบ: {q.reason}</div>}
                     {q.last_error && <div className="text-xs text-rose-700">ข้อผิดพลาดล่าสุด (ลองซ้ำ {q.retry_count}): {q.last_error}</div>}
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    {canManage && <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                       <button
                         type="button"
                         disabled={reviewBusy === q.message_key}
@@ -605,7 +619,7 @@ export default function HotelMaintenanceDashboard() {
                       >
                         ไม่เกี่ยวข้อง / ปฏิเสธ
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 )
               })}
@@ -731,7 +745,7 @@ export default function HotelMaintenanceDashboard() {
             </div>
 
             {/* Supervisor form */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <fieldset disabled={!canManage} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm" style={{border:0,padding:0,margin:0,minWidth:0}}>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">ห้อง / พื้นที่</label>
                 <input value={editForm.location || ''} onChange={(e) => setEditForm((f) => ({ ...f, location: e.target.value }))} className="w-full px-3 py-1.5 border border-slate-300 rounded-lg" />
@@ -809,7 +823,7 @@ export default function HotelMaintenanceDashboard() {
                 </label>
                 <input value={editForm.closure_evidence || ''} onChange={(e) => setEditForm((f) => ({ ...f, closure_evidence: e.target.value }))} placeholder="ระบุชื่อผู้ตรวจรับ / วันที่ตรวจรับ / ลิงก์รูปหลังซ่อม..." className="w-full px-3 py-1.5 border border-slate-300 rounded-lg" />
               </div>
-            </div>
+            </fieldset>
 
             {saveFeedback && (
               <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">{saveFeedback}</div>
@@ -819,7 +833,7 @@ export default function HotelMaintenanceDashboard() {
               <button type="button" onClick={() => setSelectedTicket(null)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50">
                 ยกเลิก
               </button>
-              <button type="button" disabled={saving} onClick={() => void saveTicket()} className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white">
+              <button type="button" disabled={saving || !canManage} onClick={() => void saveTicket()} className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white">
                 {saving ? 'กำลังบันทึก...' : 'บันทึกการอัปเดต'}
               </button>
             </div>
@@ -828,7 +842,7 @@ export default function HotelMaintenanceDashboard() {
       )}
 
       {/* RAW LINE EXPORT RECONCILIATION MODAL */}
-      {showReconcile && (
+      {showReconcile && canManage && (
         <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 p-5 space-y-3">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
