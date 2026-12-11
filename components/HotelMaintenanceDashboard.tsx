@@ -469,7 +469,7 @@ export default function HotelMaintenanceDashboard() {
             .hm-page .hm-review-proposal {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:var(--blue-soft);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}
             .hm-page .hm-review-proposal > :last-child {grid-column:1/-1}
             .hm-page .hm-review-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
-            .hm-page .hm-review-edit label {display:grid;gap:4px;font-size:12px}
+            .hm-page .hm-review-edit label {display:grid;gap:4px;font-size:12px;min-width:0;grid-column:1/-1}
             .hm-page .hm-review-card fieldset > label {display:grid;gap:5px;font-size:12px}
             .hm-page .hm-review-controls {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border-top:1px solid var(--line);padding-top:10px}
             .hm-page .hm-review-controls button {margin:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--navy);font-weight:700;padding:8px}
@@ -487,7 +487,7 @@ export default function HotelMaintenanceDashboard() {
             .hm-page .hm-modal-header h2 {font-size:16px;margin:0;overflow-wrap:anywhere}
             .hm-page .hm-modal-header button {flex:0 0 auto;min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
             .hm-page .hm-modal-panel fieldset {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
-            .hm-page .hm-modal-panel fieldset > div {min-width:0}
+            .hm-page .hm-modal-panel fieldset > div {min-width:0;grid-column:1/-1}
             .hm-page .hm-modal-panel label {display:block;font-size:12px;margin-bottom:4px}
             .hm-page .hm-modal-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;position:sticky;bottom:0;background:var(--surface);padding:8px 0}
             .hm-page .hm-modal-actions button {border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--surface);color:var(--navy);font-weight:700}
