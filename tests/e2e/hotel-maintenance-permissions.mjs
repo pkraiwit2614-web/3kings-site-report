@@ -147,6 +147,43 @@ try{
           assert.equal(await importButton.count(),manage?1:0)
           assert.equal(await page.getByRole('button',{name:'เลือกข้อเสนอที่พร้อมในผลค้นหา'}).count(),manage?1:0)
           if(role==='owner' && manage) {
+            // Real authenticated mobile viewport; never write production data.
+            for(const width of [320,390,430]){
+              await page.setViewportSize({width,height:844})
+              const contained=async(selector)=> {
+                const box=await page.locator(selector).first().boundingBox()
+                assert.ok(box && box.x>=-1 && box.x+box.width<=width+1,selector+' overflows at '+width)
+              }
+              await page.getByRole('button',{name:/^ทะเบียนงานแจ้งซ่อม \(/}).click()
+              await contained('.hm-page')
+              await contained('.hm-table')
+              assert.ok(await page.locator('.hm-table').evaluate(el=>el.scrollWidth>el.clientWidth),'table must scroll internally')
+              const moved=await page.locator('.hm-table').evaluate(el=>{el.scrollLeft=el.scrollWidth;const moved=el.scrollLeft>0;el.scrollLeft=0;return moved})
+              assert.ok(moved,'table horizontal scrolling unavailable')
+              assert.equal(await page.locator('.hm-kpis').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2)
+              await page.getByRole('button',{name:'รายละเอียด',exact:true}).first().click()
+              await contained('.hm-modal-panel')
+              const formLayout=await page.locator('.hm-modal-panel fieldset').evaluate(el=>{
+                const items=Array.from(el.children).map(child=>child.getBoundingClientRect())
+                const style=getComputedStyle(el)
+                return {display:style.display,direction:style.flexDirection,stacked:items.every((box,i)=>i===0||(Math.abs(box.x-items[0].x)<2&&box.y>=items[i-1].bottom-1)),contained:items.every(box=>box.left>=-1&&box.right<=innerWidth+1)}
+              })
+              assert.deepEqual(formLayout,{display:'flex',direction:'column',stacked:true,contained:true},'mobile ticket fields must be one vertical column at '+width)
+              await page.getByRole('button',{name:'ยกเลิก',exact:true}).click()
+              await page.getByRole('button',{name:/^รอตรวจสอบ \(/}).click()
+              await contained('.hm-review-card')
+              await contained('.hm-review-controls select')
+              await page.getByRole('checkbox',{name:'เลือกรายการ CI smart new'}).waitFor()
+              await page.screenshot({path:'tests/e2e/artifacts/hm-mobile-review-'+width+'.png',fullPage:true})
+              await page.getByRole('button',{name:'นำเข้าแชท LINE ย้อนหลัง'}).click()
+              await contained('.hm-modal-panel')
+              await page.getByRole('button',{name:'ปิด',exact:true}).click()
+              await page.getByRole('button',{name:'รายงานสรุป',exact:true}).click()
+              await contained('.hm-summary-group')
+              await page.getByRole('button',{name:/^รอตรวจสอบ \(/}).click()
+            }
+            await page.setViewportSize({width:1440,height:960})
+            console.log('PASS_HM_MOBILE_320_390_430_LAYOUT_AND_CONTROLS')
             await page.getByRole('checkbox',{name:'เลือกรายการ CI smart new'}).waitFor()
             assert.ok(await page.getByText('เร่งด่วนมาก',{exact:true}).count()>=1)
             await page.locator('div.shadow-sm').filter({has:page.getByRole('checkbox',{name:'เลือกรายการ CI smart new'})}).getByLabel('หัวข้องาน',{exact:true}).fill('CI smart edited repair')
