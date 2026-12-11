@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageHeader from '@/components/PageHeader'
 import useAccessRole from '@/components/useAccessRole'
 import { canAccessHotelMaintenance, canManageHotelMaintenance } from '@/lib/accessControl'
@@ -23,6 +23,42 @@ import {
 
 type QuickFilter = 'all' | 'open' | 'no_response' | 'urgent' | 'scheduled' | 'repair_reported' | 'closed'
 type ActiveTab = 'register' | 'review_queue' | 'report'
+type ReviewDecision = 'approve_new' | 'approve_link' | 'reject'
+const REVIEW_ACTION_LABELS: Record<ReviewDecision, string> = {
+  approve_new: 'สร้าง Ticket ใหม่',
+  approve_link: 'ผูกกับ Ticket เดิม',
+  reject: 'ไม่เกี่ยวข้อง / ปฏิเสธ'
+}
+const REVIEW_LINK_TYPES: Record<string, string> = {
+  followup_candidate: 'followup',
+  response_candidate: 'response',
+  appointment_candidate: 'appointment',
+  repair_report_candidate: 'repair_report'
+}
+
+function reviewFields(item: HotelMaintenanceReviewItem): Record<string, string> {
+  const p = item.proposed_fields || {}
+  return {
+    location: typeof p.location === 'string' ? p.location : '',
+    building: typeof p.building === 'string' ? p.building : '',
+    category: typeof p.category === 'string' ? p.category : 'unknown',
+    urgency: typeof p.urgency === 'string' ? p.urgency : 'normal',
+    title: typeof p.summary === 'string' && p.summary.trim() ? p.summary : (item.message_text || 'แจ้งซ่อมจาก LINE').slice(0,120),
+    details: item.message_text || (typeof p.summary === 'string' ? p.summary : '')
+  }
+}
+function reviewSuggestion(item: HotelMaintenanceReviewItem): ReviewDecision | '' {
+  const action = String(item.proposed_fields?.action || '')
+  if (item.review_state !== 'proposed' || item.withdrawn_at) return ''
+  if (item.matched_ticket_id && REVIEW_LINK_TYPES[action]) return 'approve_link'
+  if (action === 'new_candidate' && !item.matched_ticket_id && item.message_type === 'text') return 'approve_new'
+  if (action === 'unrelated') return 'reject'
+  return ''
+}
+function reviewPriority(item: HotelMaintenanceReviewItem) {
+  const urgency = item.proposed_fields?.urgency
+  return urgency === 'urgent' ? 0 : urgency === 'high' ? 1 : 2
+}
 
 function statusBadgeStyle(status: RepairStatus): string {
   if (status === 'closed') return 'bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -66,6 +102,14 @@ export default function HotelMaintenanceDashboard() {
   const [reviewBusy, setReviewBusy] = useState<string | null>(null)
   const [linkTargetByKey, setLinkTargetByKey] = useState<Record<string, string>>({})
   const [linkTypeByKey, setLinkTypeByKey] = useState<Record<string, string>>({})
+  const [reviewSelected, setReviewSelected] = useState<Record<string, boolean>>({})
+  const [reviewDecisions, setReviewDecisions] = useState<Record<string, ReviewDecision | ''>>({})
+  const [reviewEdits, setReviewEdits] = useState<Record<string, Record<string, string>>>({})
+  const [reviewSearch, setReviewSearch] = useState('')
+  const [reviewFeedback, setReviewFeedback] = useState('')
+  const reviewLock = useRef(false)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchConfirm, setBatchConfirm] = useState(false)
 
   // Raw LINE Export Reconciliation modal
   const [showReconcile, setShowReconcile] = useState(false)
@@ -176,46 +220,110 @@ export default function HotelMaintenanceDashboard() {
     }
   }
 
-  const decideReview = async (item: HotelMaintenanceReviewItem, decision: 'approve_new' | 'approve_link' | 'reject') => {
-    if (!canManage) return
+  const getDecision = (item: HotelMaintenanceReviewItem): ReviewDecision | '' =>
+    reviewDecisions[item.message_key] ?? reviewSuggestion(item)
+
+  const sendReviewDecision = async (item: HotelMaintenanceReviewItem, decision: ReviewDecision, token: string) => {
+    if (!canManage || !token || item.withdrawn_at) throw new Error('ไม่มีสิทธิ์ หรือข้อความถูกถอนแล้ว')
+    const fields = { ...reviewFields(item), ...reviewEdits[item.message_key] }
+    const targetTicketId = linkTargetByKey[item.message_key] ?? item.matched_ticket_id ?? ''
+    const linkType = linkTypeByKey[item.message_key] ?? REVIEW_LINK_TYPES[String(item.proposed_fields?.action || '')] ?? 'followup'
+    if (decision === 'approve_link' && !targetTicketId) throw new Error('กรุณาเลือก Ticket เป้าหมายก่อนผูกข้อความ')
+    if (decision === 'approve_new' && (!fields.title.trim() || !fields.location.trim())) throw new Error('กรุณาระบุห้อง/พื้นที่และหัวข้องานก่อนสร้าง Ticket')
+    const res = await fetch('/api/hotel-maintenance/review', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        message_key: item.message_key,
+        decision,
+        ticket_id: decision === 'approve_link' ? targetTicketId : null,
+        link_type: linkType,
+        new_ticket: decision === 'approve_new' ? {
+          location: fields.location.trim() || null,
+          building: fields.building.trim() || null,
+          category: fields.category || 'unknown',
+          urgency: fields.urgency || 'normal',
+          title: fields.title.trim(),
+          details: fields.details
+        } : null
+      })
+    })
+    const data = await res.json()
+    if (!res.ok || data?.ok !== true) throw new Error(data?.error || `HTTP ${res.status}`)
+  }
+
+  const clearReviewed = (keys: string[]) => {
+    setReviewSelected(prev => {
+      const next = {...prev}
+      keys.forEach(key => delete next[key])
+      return next
+    })
+  }
+
+  const decideReview = async (item: HotelMaintenanceReviewItem, decision: ReviewDecision) => {
+    if (!canManage || reviewLock.current) return
+    reviewLock.current = true
     setReviewBusy(item.message_key)
+    setReviewFeedback('')
     try {
-      const token = await getToken()
-      const prop = (item.proposed_fields || {}) as Record<string, string>
-      const targetTicketId = linkTargetByKey[item.message_key] || item.matched_ticket_id || ''
-      const linkType = linkTypeByKey[item.message_key] || 'followup'
-      if (decision === 'approve_link' && !targetTicketId) {
-        alert('กรุณาเลือก Ticket เป้าหมายก่อนผูกข้อความ')
+      await sendReviewDecision(item, decision, await getToken())
+      clearReviewed([item.message_key])
+      setReviewFeedback('บันทึกผลการตรวจสอบ 1 รายการแล้ว')
+    } catch (e) {
+      setReviewFeedback(e instanceof Error ? e.message : 'ไม่สามารถดำเนินการได้')
+    } finally {
+      await loadSnapshot()
+      setReviewBusy(null)
+      reviewLock.current = false
+    }
+  }
+
+  const runBatchReview = async () => {
+    if (!canManage || reviewLock.current || !batchConfirm) return
+    const items = openQueueItems.filter(item => reviewSelected[item.message_key])
+    if (!items.length) return
+    const plans = items.map(item => ({item, decision: getDecision(item)}))
+    // Validate the complete selection before sending any request.
+    const newRooms = new Set<string>()
+    for (const {item, decision} of plans) {
+      const fields = {...reviewFields(item), ...reviewEdits[item.message_key]}
+      if (!decision || item.withdrawn_at || item.review_state !== 'proposed') {
+        setReviewFeedback('มีรายการที่ยังไม่พร้อม กรุณาตรวจสอบทีละรายการ')
         return
       }
-      const res = await fetch('/api/hotel-maintenance/review', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          message_key: item.message_key,
-          decision,
-          ticket_id: decision === 'approve_link' ? targetTicketId : null,
-          link_type: linkType,
-          new_ticket: decision === 'approve_new' ? {
-            location: prop.location || null,
-            building: prop.building || null,
-            category: prop.category || 'unknown',
-            urgency: prop.urgency || 'normal',
-            title: prop.summary || (item.message_text || 'แจ้งซ่อมจาก LINE').slice(0, 120),
-            details: item.message_text || prop.summary || ''
-          } : null
-        })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
-      await loadSnapshot()
+      if (decision === 'approve_link' && !(linkTargetByKey[item.message_key] ?? item.matched_ticket_id)) {
+        setReviewFeedback('กรุณาเลือก Ticket เดิมให้ครบก่อนอนุมัติหลายรายการ')
+        return
+      }
+      if (decision === 'approve_new') {
+        const room = fields.location.trim().toUpperCase()
+        if (!room || !fields.title.trim() || item.matched_ticket_id || newRooms.has(room)) {
+          setReviewFeedback('พบงานใหม่ที่ห้องซ้ำ มี Ticket ที่ AI จับคู่ หรือข้อมูลไม่ครบ กรุณาตรวจสอบรายการนั้นแยกก่อน')
+          return
+        }
+        newRooms.add(room)
+      }
+    }
+    reviewLock.current = true
+    setBatchBusy(true)
+    setBatchConfirm(false)
+    setReviewFeedback('')
+    const done: string[] = []
+    try {
+      const token = await getToken()
+      for (const {item, decision} of plans) {
+        if (!decision) break
+        await sendReviewDecision(item, decision, token)
+        done.push(item.message_key)
+      }
+      setReviewFeedback(`บันทึกสำเร็จ ${done.length}/${plans.length} รายการ`)
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'ไม่สามารถดำเนินการได้')
+      setReviewFeedback(`บันทึกสำเร็จ ${done.length}/${plans.length} รายการ · หยุดเมื่อพบข้อผิดพลาด: ${e instanceof Error ? e.message : 'ไม่ทราบสาเหตุ'} กรุณาตรวจผลล่าสุดก่อนลองอีกครั้ง`)
     } finally {
-      setReviewBusy(null)
+      clearReviewed(done)
+      await loadSnapshot()
+      setBatchBusy(false)
+      reviewLock.current = false
     }
   }
 
@@ -285,9 +393,17 @@ export default function HotelMaintenanceDashboard() {
   }, [filteredTickets])
 
   const openQueueItems = useMemo(
-    () => (snapshot?.review_queue || []).filter((q) => ['pending', 'proposed', 'error'].includes(q.review_state)),
+    () => (snapshot?.review_queue || []).filter((q) => ['pending', 'proposed', 'error'].includes(q.review_state) && !q.withdrawn_at).sort((a,b) => reviewPriority(a)-reviewPriority(b) || (a.matched_ticket_id || a.message_key).localeCompare(b.matched_ticket_id || b.message_key) || a.event_at.localeCompare(b.event_at)),
     [snapshot]
   )
+
+  const shownQueue = openQueueItems.filter(q => {
+    const term = reviewSearch.trim().toLowerCase()
+    return !term || [q.message_text, q.proposed_fields?.location, q.proposed_fields?.summary, q.proposed_fields?.category, snapshot?.tickets.find(t => t.ticket_id === q.matched_ticket_id)?.case_key].some(v => String(v || '').toLowerCase().includes(term))
+  })
+  const selectedQueue = openQueueItems.filter(q => reviewSelected[q.message_key])
+  const reviewDisabled = batchBusy || !!reviewBusy || loading
+  const selectableQueue = shownQueue.filter(q => q.review_state === 'proposed' && !!getDecision(q))
 
   if (!ready) return <p>กำลังตรวจสอบสิทธิ์…</p>
   if (!canView) return <p role="alert">ไม่มีสิทธิ์เข้าถึง Hotel Maintenance</p>
@@ -332,8 +448,9 @@ export default function HotelMaintenanceDashboard() {
       <div className="no-print">
         <PageHeader title="Hotel Maintenance" subtitle={`ทะเบียนติดตามงานแจ้งซ่อมโรงแรม · อัปเดต ${formatBangkokDateTime(snapshot?.generated_at)}`} action={
           <div className="hm-actions">
+            <button type="button" className="button" onClick={() => setTab('review_queue')} disabled={reviewDisabled}>รออนุมัติ ({openQueueItems.length})</button>
             <button type="button" className="button" onClick={() => window.print()}>พิมพ์ / PDF</button>
-            <button type="button" className="button" onClick={() => void loadSnapshot()} disabled={loading}>{loading ? 'กำลังโหลด...' : 'รีเฟรช'}</button>
+            <button type="button" className="button" onClick={() => void loadSnapshot()} disabled={reviewDisabled}>{loading ? 'กำลังโหลด...' : 'รีเฟรช'}</button>
           </div>
         } />
       </div>
@@ -535,18 +652,45 @@ export default function HotelMaintenanceDashboard() {
           <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 text-xs text-purple-900">
             <strong>นโยบายความปลอดภัย AI:</strong> AI ทำหน้าที่วิเคราะห์และเสนอรายการเท่านั้น ห้ามปิดงานอัตโนมัติ ห้ามกำหนดผู้รับผิดชอบหรือกำลังคนโดยไม่มีผู้ควบคุมงานยืนยัน
           </div>
-          {openQueueItems.length === 0 ? (
+          <div className="hm-actions">
+            <input aria-label="ค้นหาข้อความรอตรวจสอบ" placeholder="ค้นหาห้อง / รายละเอียด / Ticket" value={reviewSearch} onChange={e => {setReviewSearch(e.target.value);setBatchConfirm(false)}} />
+            <span className="text-xs">แสดง {shownQueue.length}/{openQueueItems.length} รายการ · งานเร่งด่วน {openQueueItems.filter(q => reviewPriority(q) < 2).length}</span>
+          </div>
+          {canManage && <div className="panel stack">
+            <div className="hm-actions">
+              <button className="button" type="button" disabled={reviewDisabled || !selectableQueue.length} onClick={() => {setReviewSelected(Object.fromEntries(selectableQueue.map(q => [q.message_key,true])));setBatchConfirm(false)}}>เลือกข้อเสนอที่พร้อมในผลค้นหา</button>
+              <button className="button" type="button" disabled={reviewDisabled || !selectedQueue.length} onClick={() => {setReviewSelected({});setBatchConfirm(false)}}>ยกเลิกการเลือก</button>
+              <button className="button" type="button" disabled={reviewDisabled || !selectedQueue.length} onClick={() => setBatchConfirm(true)}>ตรวจทานรายการที่เลือก ({selectedQueue.length})</button>
+            </div>
+            {batchConfirm && <div className="stack bg-amber-50 p-3 rounded-lg">
+              <strong>ยืนยันการดำเนินการ {selectedQueue.length} ข้อความ</strong>
+              {selectedQueue.map(q => <div key={q.message_key} className="text-xs">{reviewEdits[q.message_key]?.location || reviewFields(q).location || 'ไม่ระบุห้อง'} · {reviewEdits[q.message_key]?.title || reviewFields(q).title} · {getDecision(q) ? REVIEW_ACTION_LABELS[getDecision(q) as ReviewDecision] : 'ยังไม่ได้เลือกวิธีดำเนินการ'}{getDecision(q) === 'approve_link' ? ' · ' + (snapshot?.tickets.find(t => t.ticket_id === (linkTargetByKey[q.message_key] ?? q.matched_ticket_id))?.case_key || 'ยังไม่เลือก Ticket') : ''}</div>)}
+              <div className="hm-actions"><button className="button" type="button" disabled={reviewDisabled} onClick={() => void runBatchReview()}>ยืนยันบันทึกรายการที่เลือก</button><button type="button" className="button" onClick={() => setBatchConfirm(false)}>กลับไปตรวจแก้</button></div>
+            </div>}
+            {batchBusy && <p role="status">กำลังบันทึกทีละรายการ...</p>}
+            {reviewFeedback && <p role="status" className="text-sm">{reviewFeedback}</p>}
+            <p className="text-xs text-slate-600">AI เสนอเท่านั้น ไม่อนุมัติหรือปิดงานเอง · ข้อความที่ผูก Ticket เดียวกันจะแสดงใกล้กันตามระดับความเร่งด่วน</p>
+          </div>}
+          {shownQueue.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500 text-sm">
               ไม่มีรายการรอตรวจสอบใน AI Review Queue ขณะนี้
             </div>
           ) : (
             <div className="space-y-3">
-              {openQueueItems.map((q) => {
+              {shownQueue.map((q) => {
                 const pf = (q.proposed_fields || {}) as Record<string, string>
+                const fields = {...reviewFields(q), ...reviewEdits[q.message_key]}
+                const edit = (key: string, value: string) => {
+                  setReviewEdits(prev => ({...prev,[q.message_key]: {...prev[q.message_key],[key]:value}}))
+                  setBatchConfirm(false)
+                }
+                const matched = snapshot?.tickets.find(t => t.ticket_id === q.matched_ticket_id)
                 return (
                   <div key={q.message_key} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
+                        {canManage && <input type="checkbox" aria-label={`เลือกรายการ ${fields.title}`} checked={!!reviewSelected[q.message_key]} disabled={reviewDisabled || q.review_state !== 'proposed' || !getDecision(q)} onChange={e => {setReviewSelected(prev=>({...prev,[q.message_key]:e.target.checked}));setBatchConfirm(false)}} />}
+                        {reviewPriority(q) < 2 && <strong className="text-red-700">{reviewPriority(q) === 0 ? 'เร่งด่วนมาก' : 'เร่งด่วน'}</strong>}
                         <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-medium">{q.review_state}</span>
                         <span className="text-slate-500">{formatBangkokDateTime(q.event_at)}</span>
                         <span className="text-slate-400">({q.message_type})</span>
@@ -570,9 +714,29 @@ export default function HotelMaintenanceDashboard() {
                         <div className="col-span-2 md:col-span-5"><span className="text-slate-500">สรุป AI:</span> {pf.summary || '—'}</div>
                       </div>
                     )}
+                    {matched && <div className="text-xs text-indigo-700">AI จับคู่: {matched.case_key} · {matched.location} · {matched.title} · ข้อความรอตรวจสอบที่จับคู่งานนี้ {openQueueItems.filter(x=>x.matched_ticket_id===matched.ticket_id).length}</div>}
+                    {q.message_type === 'image' && <p className="text-xs text-slate-600">ได้รับเหตุการณ์รูปภาพจาก LINE แต่ระบบยังไม่มีไฟล์ภาพสำหรับเปิดดู</p>}
                     {q.reason && <div className="text-xs text-slate-600">หมายเหตุระบบ: {q.reason}</div>}
                     {q.last_error && <div className="text-xs text-rose-700">ข้อผิดพลาดล่าสุด (ลองซ้ำ {q.retry_count}): {q.last_error}</div>}
-                    {canManage && <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    {canManage && <fieldset disabled={reviewDisabled} className="stack" style={{border:0,padding:0,minWidth:0}}>
+                      <label className="text-xs">วิธีดำเนินการสำหรับรายการที่เลือก
+                        <select className="px-2 py-1 border rounded-md ml-2" value={getDecision(q)} onChange={e=>{setReviewDecisions(prev=>({...prev,[q.message_key]:e.target.value as ReviewDecision | ''}));setReviewSelected(prev=>({...prev,[q.message_key]:false}));setBatchConfirm(false)}}>
+                          <option value="">ตรวจเอง / ยังไม่เลือก</option>
+                          {Object.entries(REVIEW_ACTION_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                        </select>
+                      </label>
+                      <details open={getDecision(q)==='approve_new'}>
+                        <summary className="cursor-pointer text-xs font-medium">ตรวจ / แก้ข้อมูลก่อนสร้าง Ticket</summary>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs">
+                          <label>ห้อง/พื้นที่<input className="block w-full border rounded p-1" value={fields.location} onChange={e=>edit('location',e.target.value)}/></label>
+                          <label>อาคาร<input className="block w-full border rounded p-1" value={fields.building} onChange={e=>edit('building',e.target.value)}/></label>
+                          <label>ประเภทงาน<select className="block w-full border rounded p-1" value={fields.category} onChange={e=>edit('category',e.target.value)}>{Object.entries(CATEGORY_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+                          <label>ความเร่งด่วน<select className="block w-full border rounded p-1" value={fields.urgency} onChange={e=>edit('urgency',e.target.value)}>{Object.entries(URGENCY_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+                          <label className="sm:col-span-2">หัวข้องาน<input className="block w-full border rounded p-1" value={fields.title} onChange={e=>edit('title',e.target.value)}/></label>
+                          <label className="sm:col-span-2">รายละเอียด<textarea className="block w-full border rounded p-1" value={fields.details} onChange={e=>edit('details',e.target.value)}/></label>
+                        </div>
+                      </details>
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                       <button
                         type="button"
                         disabled={reviewBusy === q.message_key}
@@ -583,7 +747,7 @@ export default function HotelMaintenanceDashboard() {
                       </button>
                       <select
                         value={linkTargetByKey[q.message_key] ?? q.matched_ticket_id ?? ''}
-                        onChange={(e) => setLinkTargetByKey((p) => ({ ...p, [q.message_key]: e.target.value }))}
+                        onChange={(e) => {setLinkTargetByKey((p) => ({ ...p, [q.message_key]: e.target.value }));setBatchConfirm(false)}}
                         className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white max-w-xs"
                       >
                         <option value="">-- เลือก Ticket เดิมเพื่อผูก --</option>
@@ -594,8 +758,8 @@ export default function HotelMaintenanceDashboard() {
                         ))}
                       </select>
                       <select
-                        value={linkTypeByKey[q.message_key] ?? 'followup'}
-                        onChange={(e) => setLinkTypeByKey((p) => ({ ...p, [q.message_key]: e.target.value }))}
+                        value={linkTypeByKey[q.message_key] ?? REVIEW_LINK_TYPES[String(q.proposed_fields?.action || '')] ?? 'followup'}
+                        onChange={(e) => {setLinkTypeByKey((p) => ({ ...p, [q.message_key]: e.target.value }));setBatchConfirm(false)}}
                         className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                       >
                         <option value="followup">ติดตามงาน (Follow-up)</option>
@@ -619,7 +783,7 @@ export default function HotelMaintenanceDashboard() {
                       >
                         ไม่เกี่ยวข้อง / ปฏิเสธ
                       </button>
-                    </div>}
+                    </div></fieldset>}
                   </div>
                 )
               })}
