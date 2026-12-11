@@ -424,12 +424,76 @@ export default function HotelMaintenanceDashboard() {
           .hm-page .hm-table th {position:sticky;top:0;z-index:2;background:#eef3f8;color:#40536d}
           .hm-page .hm-table td {font-size:12px;line-height:1.45}
           .hm-page .hm-table td div+div {margin-top:3px}
+          .hm-page .hm-table-hint {display:none}
           .hm-page .hm-urgency {font-weight:800;display:block;margin-top:4px}
           .hm-page .hm-urgency[data-urgency=urgent] {color:#b42318}
           .hm-page .hm-urgency[data-urgency=high] {color:#a65a08}
           .hm-page .hm-urgency[data-urgency=normal] {color:#334155}
           .hm-page .hm-urgency[data-urgency=low] {color:#667085}
-          @media(max-width:760px){.hm-page .hm-filters{display:grid;grid-template-columns:1fr 1fr}.hm-page .hm-filters input{grid-column:1/-1;width:100%}.hm-page .hm-filters select{min-width:0;width:100%}.hm-page .hm-table{max-height:60vh}}
+          @media(max-width:760px){
+            /* Follow the site's shared mobile PageHeader, panel, KPI and table-wrap patterns.
+               Explicit scoped rules are needed: this app does not compile Tailwind utility classes. */
+            .hm-page {width:100%;max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere}
+            .hm-page > *, .hm-page .stack > *, .hm-page .panel > * {min-width:0;max-width:100%}
+            .hm-page .page-header {display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-bottom:0}
+            .hm-page .page-header h1 {font-size:22px;line-height:1.25}
+            .hm-page .page-header p {font-size:12px;line-height:1.5}
+            .hm-page .page-header .hm-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+            .hm-page .page-header .hm-actions > :first-child {grid-column:1/-1;background:var(--navy);color:white;border-color:var(--navy)}
+            .hm-page .button,.hm-page .hm-actions button,.hm-page .hm-review-controls button,.hm-page .hm-modal-actions button {min-width:0;max-width:100%;min-height:40px;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+            .hm-page .hm-kpis {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+            .hm-page .hm-kpis .kpi {padding:12px;min-width:0}
+            .hm-page .hm-kpis .kpi span {font-size:11px;line-height:1.4;white-space:normal}
+            .hm-page .hm-kpis .kpi b {font-size:24px}
+            .hm-page .hm-tabs {display:flex;flex-wrap:nowrap;max-width:100%;width:100%;overflow-x:auto;gap:4px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;overscroll-behavior-x:contain}
+            .hm-page .hm-tabs button {flex:1 0 auto;padding:9px 12px;min-height:40px;border:0;box-shadow:none;border-radius:8px;white-space:nowrap}
+            .hm-page .hm-tabs button[aria-pressed=true] {background:var(--navy);color:white;outline:none}
+            .hm-page .panel {padding:12px;border-radius:14px}
+            .hm-page .hm-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:0}
+            .hm-page .hm-filters input {grid-column:1/-1;width:100%;min-width:0}
+            .hm-page .hm-filters select {min-width:0;width:100%}
+            .hm-page .hm-actions > *, .hm-page .hm-review-controls > * {min-width:0;max-width:100%}
+            .hm-page .hm-table {width:100%;max-width:100%;min-width:0;max-height:60vh;overflow:auto;overscroll-behavior-x:contain}
+            .hm-page .hm-table table {min-width:820px;width:100%}
+            .hm-page .hm-table table thead th {background:#173f6a;color:#fff}
+            .hm-page .hm-table td {overflow-wrap:normal}
+            .hm-page .hm-table td:nth-child(3) {min-width:200px;overflow-wrap:anywhere}
+            .hm-page .hm-table-hint {display:block;font-size:11px;color:var(--muted);margin:0}
+            .hm-page .hm-review-search {display:grid;grid-template-columns:minmax(0,1fr)}
+            .hm-page .hm-review-batch .hm-actions {display:grid;grid-template-columns:minmax(0,1fr)}
+            .hm-page .hm-review-list {display:grid;gap:10px;min-width:0}
+            .hm-page .hm-review-card {display:grid;gap:10px;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px}
+            .hm-page .hm-review-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px;min-width:0}
+            .hm-page .hm-review-meta input[type=checkbox] {width:20px;height:20px;flex:0 0 auto;margin:0 4px 0 0}
+            .hm-page .hm-review-message {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;line-height:1.5}
+            .hm-page .hm-review-proposal {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:var(--blue-soft);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}
+            .hm-page .hm-review-proposal > :last-child {grid-column:1/-1}
+            .hm-page .hm-review-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+            .hm-page .hm-review-edit label {display:grid;gap:4px;font-size:12px}
+            .hm-page .hm-review-card fieldset > label {display:grid;gap:5px;font-size:12px}
+            .hm-page .hm-review-controls {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border-top:1px solid var(--line);padding-top:10px}
+            .hm-page .hm-review-controls button {margin:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--navy);font-weight:700;padding:8px}
+            .hm-page .hm-review-controls button:first-child {background:var(--green-soft);color:var(--green)}
+            .hm-page .hm-review-controls button:last-child {background:var(--red-soft);color:var(--red)}
+            .hm-page input:not([type=checkbox]):not([type=radio]),.hm-page select,.hm-page textarea {width:100%;min-width:0;max-width:100%;font-size:16px;min-height:40px;border:1px solid #d8d2c7;border-radius:10px;background:var(--surface);color:var(--text);padding:8px 10px;margin:0;box-sizing:border-box}
+            .hm-page .hm-summary {display:grid;gap:10px}
+            .hm-page .hm-summary-group {border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+            .hm-page .hm-summary-heading {display:flex;justify-content:space-between;gap:8px;background:var(--navy);color:white;padding:10px;font-size:12px}
+            .hm-page .hm-summary-item {display:grid;gap:6px;padding:10px;border-bottom:1px solid var(--line);font-size:12px}
+            .hm-page .hm-summary-item > div {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+            .hm-page .hm-modal {position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(16,32,56,.55);padding:12px 12px calc(12px + env(safe-area-inset-bottom));overflow:auto}
+            .hm-page .hm-modal-panel {display:grid;gap:12px;width:100%;min-width:0;max-width:100%;max-height:calc(100dvh - 24px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:var(--shadow)}
+            .hm-page .hm-modal-header {display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+            .hm-page .hm-modal-header h2 {font-size:16px;margin:0;overflow-wrap:anywhere}
+            .hm-page .hm-modal-header button {flex:0 0 auto;min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+            .hm-page .hm-modal-panel fieldset {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+            .hm-page .hm-modal-panel fieldset > div {min-width:0}
+            .hm-page .hm-modal-panel label {display:block;font-size:12px;margin-bottom:4px}
+            .hm-page .hm-modal-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;position:sticky;bottom:0;background:var(--surface);padding:8px 0}
+            .hm-page .hm-modal-actions button {border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--surface);color:var(--navy);font-weight:700}
+            .hm-page .hm-modal-actions button:last-child {background:var(--navy);color:white}
+            .hm-page .hm-modal-actions button:disabled {opacity:.5}
+          }
         }
         @media print {
           @page { size: A4 landscape; margin: 10mm; }
@@ -555,6 +619,7 @@ export default function HotelMaintenanceDashboard() {
 
           <div className="hm-actions"><label htmlFor="hm-status-filter">สถานะ:</label><select id="hm-status-filter" value={quickFilter} onChange={(e) => setQuickFilter(e.target.value as QuickFilter)}><option value="all">ทั้งหมด</option><option value="open">งานค้าง</option><option value="no_response">ยังไม่ตอบรับ</option><option value="urgent">เร่งด่วน</option><option value="scheduled">มีนัดหมาย</option><option value="repair_reported">ซ่อมแล้วรอตรวจ</option><option value="closed">ปิดงานแล้ว</option></select></div>
           {/* Table */}
+          <p className="hm-table-hint">เลื่อนตารางซ้าย–ขวาเพื่อดูข้อมูลครบทุกคอลัมน์</p>
           <div className="hm-table table-wrap">
             <table className="w-full text-sm text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600 uppercase">
@@ -652,11 +717,11 @@ export default function HotelMaintenanceDashboard() {
           <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 text-xs text-purple-900">
             <strong>นโยบายความปลอดภัย AI:</strong> AI ทำหน้าที่วิเคราะห์และเสนอรายการเท่านั้น ห้ามปิดงานอัตโนมัติ ห้ามกำหนดผู้รับผิดชอบหรือกำลังคนโดยไม่มีผู้ควบคุมงานยืนยัน
           </div>
-          <div className="hm-actions">
+          <div className="hm-actions hm-review-search">
             <input aria-label="ค้นหาข้อความรอตรวจสอบ" placeholder="ค้นหาห้อง / รายละเอียด / Ticket" value={reviewSearch} onChange={e => {setReviewSearch(e.target.value);setBatchConfirm(false)}} />
             <span className="text-xs">แสดง {shownQueue.length}/{openQueueItems.length} รายการ · งานเร่งด่วน {openQueueItems.filter(q => reviewPriority(q) < 2).length}</span>
           </div>
-          {canManage && <div className="panel stack">
+          {canManage && <div className="panel stack hm-review-batch">
             <div className="hm-actions">
               <button className="button" type="button" disabled={reviewDisabled || !selectableQueue.length} onClick={() => {setReviewSelected(Object.fromEntries(selectableQueue.map(q => [q.message_key,true])));setBatchConfirm(false)}}>เลือกข้อเสนอที่พร้อมในผลค้นหา</button>
               <button className="button" type="button" disabled={reviewDisabled || !selectedQueue.length} onClick={() => {setReviewSelected({});setBatchConfirm(false)}}>ยกเลิกการเลือก</button>
@@ -676,7 +741,7 @@ export default function HotelMaintenanceDashboard() {
               ไม่มีรายการรอตรวจสอบใน AI Review Queue ขณะนี้
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 hm-review-list">
               {shownQueue.map((q) => {
                 const pf = (q.proposed_fields || {}) as Record<string, string>
                 const fields = {...reviewFields(q), ...reviewEdits[q.message_key]}
@@ -686,9 +751,9 @@ export default function HotelMaintenanceDashboard() {
                 }
                 const matched = snapshot?.tickets.find(t => t.ticket_id === q.matched_ticket_id)
                 return (
-                  <div key={q.message_key} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+                  <div key={q.message_key} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3 hm-review-card">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex items-center gap-2 text-xs hm-review-meta">
                         {canManage && <input type="checkbox" aria-label={`เลือกรายการ ${fields.title}`} checked={!!reviewSelected[q.message_key]} disabled={reviewDisabled || q.review_state !== 'proposed' || !getDecision(q)} onChange={e => {setReviewSelected(prev=>({...prev,[q.message_key]:e.target.checked}));setBatchConfirm(false)}} />}
                         {reviewPriority(q) < 2 && <strong className="text-red-700">{reviewPriority(q) === 0 ? 'เร่งด่วนมาก' : 'เร่งด่วน'}</strong>}
                         <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-medium">{q.review_state}</span>
@@ -702,11 +767,11 @@ export default function HotelMaintenanceDashboard() {
                         </span>
                       )}
                     </div>
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm text-slate-900 whitespace-pre-wrap">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm text-slate-900 whitespace-pre-wrap hm-review-message">
                       {q.message_text || `[หลักฐานประเภท ${q.message_type}]`}
                     </div>
                     {q.proposed_fields && (
-                      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs bg-blue-50/60 border border-blue-100 rounded-lg p-2.5">
+                      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs bg-blue-50/60 border border-blue-100 rounded-lg p-2.5 hm-review-proposal">
                         <div><span className="text-slate-500">ข้อเสนอ AI:</span> <strong>{pf.action || 'review'}</strong></div>
                         <div><span className="text-slate-500">ห้อง/พื้นที่:</span> <strong>{pf.location || '—'}</strong></div>
                         <div><span className="text-slate-500">ประเภท:</span> <strong>{CATEGORY_LABELS[pf.category] || pf.category || '—'}</strong></div>
@@ -727,7 +792,7 @@ export default function HotelMaintenanceDashboard() {
                       </label>
                       <details open={getDecision(q)==='approve_new'}>
                         <summary className="cursor-pointer text-xs font-medium">ตรวจ / แก้ข้อมูลก่อนสร้าง Ticket</summary>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs hm-review-edit">
                           <label>ห้อง/พื้นที่<input className="block w-full border rounded p-1" value={fields.location} onChange={e=>edit('location',e.target.value)}/></label>
                           <label>อาคาร<input className="block w-full border rounded p-1" value={fields.building} onChange={e=>edit('building',e.target.value)}/></label>
                           <label>ประเภทงาน<select className="block w-full border rounded p-1" value={fields.category} onChange={e=>edit('category',e.target.value)}>{Object.entries(CATEGORY_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -736,7 +801,7 @@ export default function HotelMaintenanceDashboard() {
                           <label className="sm:col-span-2">รายละเอียด<textarea className="block w-full border rounded p-1" value={fields.details} onChange={e=>edit('details',e.target.value)}/></label>
                         </div>
                       </details>
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 hm-review-controls">
                       <button
                         type="button"
                         disabled={reviewBusy === q.message_key}
@@ -794,16 +859,16 @@ export default function HotelMaintenanceDashboard() {
 
       {/* TAB 3: AUTOMATED REPORT */}
       {tab === 'report' && (
-        <div className="no-print space-y-4">
+        <div className="no-print space-y-4 hm-summary">
           {groupedByCategory.map(([cat, items]) => (
-            <div key={cat} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-              <div className="bg-slate-800 text-white px-4 py-2.5 flex items-center justify-between">
+            <div key={cat} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm hm-summary-group">
+              <div className="bg-slate-800 text-white px-4 py-2.5 flex items-center justify-between hm-summary-heading">
                 <span className="font-semibold text-sm">{CATEGORY_LABELS[cat] || cat}</span>
                 <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">{items.length} งาน</span>
               </div>
               <div className="divide-y divide-slate-100">
                 {items.map((t) => (
-                  <div key={t.ticket_id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div key={t.ticket_id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm hm-summary-item">
                     <div>
                       <span className="font-bold text-slate-900 mr-2">{t.case_key}</span>
                       <span className="font-semibold text-blue-800 mr-2">{t.location || 'ไม่ระบุห้อง'}</span>
@@ -875,9 +940,9 @@ export default function HotelMaintenanceDashboard() {
 
       {/* TICKET DETAIL & ASSIGNMENT MODAL */}
       {selectedTicket && (
-        <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+        <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto hm-modal">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-5 space-y-4 hm-modal-panel">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 hm-modal-header">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   {selectedTicket.case_key} · {selectedTicket.location || 'ไม่ระบุห้อง'} — {selectedTicket.title}
@@ -993,7 +1058,7 @@ export default function HotelMaintenanceDashboard() {
               <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">{saveFeedback}</div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 hm-modal-actions">
               <button type="button" onClick={() => setSelectedTicket(null)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50">
                 ยกเลิก
               </button>
@@ -1007,9 +1072,9 @@ export default function HotelMaintenanceDashboard() {
 
       {/* RAW LINE EXPORT RECONCILIATION MODAL */}
       {showReconcile && canManage && (
-        <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+        <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 hm-modal">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 p-5 space-y-3 hm-modal-panel">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2 hm-modal-header">
               <h2 className="text-base font-bold text-slate-900">นำเข้าและสอบทานประวัติแชท LINE ย้อนหลัง (Reconciliation)</h2>
               <button type="button" onClick={() => setShowReconcile(false)} className="text-slate-400 hover:text-slate-700 font-bold">✕</button>
             </div>
@@ -1033,7 +1098,7 @@ export default function HotelMaintenanceDashboard() {
             {reconcileResult && (
               <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs">{reconcileResult}</div>
             )}
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 hm-modal-actions">
               <button type="button" onClick={() => setShowReconcile(false)} className="px-4 py-2 text-xs rounded-lg border border-slate-300">ปิด</button>
               <button type="button" disabled={reconcileBusy} onClick={() => void runReconcileImport()} className="px-4 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800">
                 {reconcileBusy ? 'กำลังนำเข้า...' : 'นำเข้าสู่ Review Queue'}
