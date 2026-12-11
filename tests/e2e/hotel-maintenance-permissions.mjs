@@ -51,6 +51,9 @@ const initial=sql([
   "DO $hm_unlock$ BEGIN IF (SELECT revision FROM private.role_permission_revision)<>(SELECT revision+2 FROM hm_revision_before) THEN RAISE EXCEPTION 'HM_UNLOCK_IDEMPOTENCE'; END IF; END $hm_unlock$;",
   "INSERT INTO public.hotel_maintenance_sources(source_id,source_kind) VALUES ('hm-ci-import','manual_import');",
   "INSERT INTO public.hotel_maintenance_tickets(ticket_id,case_key,source_id,location,title,reported_at) VALUES ('"+ticket+"','HM-CI-001','hm-ci-import','T001','"+label+"',now());",
+  migration('20261211095000_hotel_maintenance_review_idempotency.sql'),
+  "INSERT INTO public.hotel_maintenance_messages(message_key,source_id,source_kind,event_at,message_type,message_text) VALUES ('hm-ci-smart-new','hm-ci-import','manual_import',now(),'text','CI new smart repair'),('hm-ci-smart-link','hm-ci-import','manual_import',now(),'text','CI follow-up smart repair'),('hm-ci-smart-reject','hm-ci-import','manual_import',now(),'text','CI unrelated smart message');",
+  "INSERT INTO public.hotel_maintenance_review_queue(message_key,review_state,proposed_fields,matched_ticket_id) VALUES ('hm-ci-smart-new','proposed','{\"action\":\"new_candidate\",\"summary\":\"CI smart new\",\"location\":\"T002\",\"category\":\"hvac\",\"urgency\":\"urgent\"}',NULL),('hm-ci-smart-link','proposed','{\"action\":\"followup_candidate\",\"summary\":\"CI smart follow-up\",\"location\":\"T001\"}','"+ticket+"'),('hm-ci-smart-reject','proposed','{\"action\":\"unrelated\",\"summary\":\"CI smart unrelated\"}',NULL);",
   "CREATE TABLE private.role_permission_history(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, revision bigint NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(),changed_by uuid NOT NULL,changes jsonb NOT NULL);",
   "CREATE TABLE public.activity_logs(user_id uuid,client_session_id uuid,event_type text,path text,action text,target text,metadata jsonb);",
   ownerRpc,
@@ -142,6 +145,28 @@ try{
           await page.getByRole('button',{name:/^รอตรวจสอบ \(/}).click()
           const importButton=page.getByRole('button',{name:'นำเข้าแชท LINE ย้อนหลัง'})
           assert.equal(await importButton.count(),manage?1:0)
+          assert.equal(await page.getByRole('button',{name:'เลือกข้อเสนอที่พร้อมในผลค้นหา'}).count(),manage?1:0)
+          if(role==='owner' && manage) {
+            await page.getByRole('checkbox',{name:'เลือกรายการ CI smart new'}).waitFor()
+            assert.ok(await page.getByText('เร่งด่วนมาก',{exact:true}).count()>=1)
+            await page.getByLabel('หัวข้องาน',{exact:true}).fill('CI smart edited repair')
+            await page.getByRole('button',{name:'เลือกข้อเสนอที่พร้อมในผลค้นหา'}).click()
+            await page.getByRole('button',{name:'ตรวจทานรายการที่เลือก (3)',exact:true}).click()
+            await page.getByRole('button',{name:'ยืนยันบันทึกรายการที่เลือก',exact:true}).click()
+            await page.getByText('บันทึกสำเร็จ 3/3 รายการ',{exact:true}).waitFor()
+            const read=await u.client.rpc('hotel_maintenance_dashboard_read')
+            assert.ok(!read.error)
+            assert.equal(read.data.tickets.filter(t=>t.title==='CI smart edited repair').length,1)
+            assert.equal(read.data.tickets.find(t=>t.ticket_id===ticket).followup_count,1)
+            const retry=await u.client.rpc('hotel_maintenance_review_decide',{p_message_key:'hm-ci-smart-new',p_decision:'approve_new',p_new_ticket:{title:'CI duplicate'}})
+            assert.match(retry.error?.message||'',/invalid_review_already_decided/)
+            const retryLink=await u.client.rpc('hotel_maintenance_review_decide',{p_message_key:'hm-ci-smart-link',p_decision:'approve_link',p_ticket_id:ticket})
+            assert.match(retryLink.error?.message||'',/invalid_review_already_decided/)
+            const again=await u.client.rpc('hotel_maintenance_dashboard_read')
+            assert.equal(again.data.tickets.find(t=>t.ticket_id===ticket).followup_count,1)
+            assert.equal(again.data.tickets.filter(t=>t.title==='CI smart edited repair').length,1)
+            console.log('PASS_HM_SMART_BATCH_EDIT_LINK_REJECT_REPLAY')
+          }
         }else{
           // AccessBoundary redirects denied routes to the server-selected allowed landing page.
           const routeGate=await fetch(APP+'/api/access-control?path=%2Fhotel-maintenance',{headers})
