@@ -163,7 +163,12 @@ try{
               assert.equal(await page.locator('.hm-kpis').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2)
               await page.getByRole('button',{name:'รายละเอียด',exact:true}).first().click()
               await contained('.hm-modal-panel')
-              assert.equal(await page.locator('.hm-modal-panel fieldset').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1)
+              const formLayout=await page.locator('.hm-modal-panel fieldset').evaluate(el=>{
+                const items=Array.from(el.children).map(child=>child.getBoundingClientRect())
+                const style=getComputedStyle(el)
+                return {display:style.display,direction:style.flexDirection,stacked:items.every((box,i)=>i===0||(Math.abs(box.x-items[0].x)<2&&box.y>=items[i-1].bottom-1)),contained:items.every(box=>box.left>=-1&&box.right<=innerWidth+1)}
+              })
+              assert.deepEqual(formLayout,{display:'flex',direction:'column',stacked:true,contained:true},'mobile ticket fields must be one vertical column at '+width)
               await page.getByRole('button',{name:'ยกเลิก',exact:true}).click()
               await page.getByRole('button',{name:/^รอตรวจสอบ \(/}).click()
               await contained('.hm-review-card')
