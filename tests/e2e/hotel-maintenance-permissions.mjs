@@ -149,7 +149,7 @@ try{
           if(role==='owner' && manage) {
             await page.getByRole('checkbox',{name:'เลือกรายการ CI smart new'}).waitFor()
             assert.ok(await page.getByText('เร่งด่วนมาก',{exact:true}).count()>=1)
-            await page.getByLabel('หัวข้องาน',{exact:true}).fill('CI smart edited repair')
+            await page.locator('div.shadow-sm').filter({has:page.getByRole('checkbox',{name:'เลือกรายการ CI smart new'})}).getByLabel('หัวข้องาน',{exact:true}).fill('CI smart edited repair')
             await page.getByRole('button',{name:'เลือกข้อเสนอที่พร้อมในผลค้นหา'}).click()
             await page.getByRole('button',{name:'ตรวจทานรายการที่เลือก (3)',exact:true}).click()
             await page.getByRole('button',{name:'ยืนยันบันทึกรายการที่เลือก',exact:true}).click()
