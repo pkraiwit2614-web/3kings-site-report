@@ -56,7 +56,17 @@ BEGIN
  ('31','A323 ท่อยังมีกลิ่นครับ',NULL,'followup_candidate','approved'),
  ('32','B711 ท่อยังมีกลิ่นครับ',NULL,'followup_candidate','proposed'),
  ('33','B711 ท่อมีกลิ่นครับ',NULL,'new_candidate','approved'),
- ('34','B711 ท่อมีกลิ่นครับ',NULL,'new_candidate','approved')
+ ('34','B711 ท่อมีกลิ่นครับ',NULL,'new_candidate','approved'),
+ ('35','A602 แอร์น้ำหยดครับ',NULL,'new_candidate','approved'),
+ ('36','A602 แอร์น้ำหยดอีกครับ',NULL,'followup_candidate','approved'),
+ ('37','A602 แอร์ไม่เสียครับ',NULL,'new_candidate','proposed'),
+ ('38','B711 ท่อไม่เหม็นครับ',NULL,'new_candidate','proposed'),
+ ('39','A717 ไฟเส้นไม่ขาดครับ',NULL,'new_candidate','proposed'),
+ ('40','A206 เบรกเกอร์ตัดครับ',NULL,'new_candidate','approved'),
+ ('41','A611 RCU ไม่ตัดครับ',NULL,'new_candidate','approved'),
+ ('42','A216 เตาไฟฟ้าเสียครับ',NULL,'new_candidate','approved'),
+ ('43','A206 เบรกเกอร์ตัดไหมครับ',NULL,'new_candidate','proposed'),
+ ('44','A323 ท่อไม่มีกลิ่นครับ',NULL,'new_candidate','proposed')
  ) AS v(id,txt,quote,action,expected) LOOP
    IF public.hotel_maintenance_capture(g,item.id,ts+make_interval(secs=>item.id::int),'text',item.txt,item.quote,false)<>'captured' THEN RAISE EXCEPTION 'capture failed %',item.id; END IF;
    SELECT message_key INTO k FROM public.hotel_maintenance_messages WHERE source_id=g AND line_message_id=item.id;
@@ -64,10 +74,10 @@ BEGIN
    IF (SELECT review_state FROM public.hotel_maintenance_review_queue WHERE message_key=k)<>item.expected THEN RAISE EXCEPTION 'unexpected decision %',item.id; END IF;
    IF public.hotel_maintenance_record_proposal(k,'{"action":"new_candidate"}'::jsonb)<>'ignored' THEN RAISE EXCEPTION 'replay failed %',item.id; END IF;
  END LOOP;
- IF (SELECT count(*) FROM public.hotel_maintenance_tickets)<>4 THEN RAISE EXCEPTION 'ticket count or duplicate'; END IF;
+ IF (SELECT count(*) FROM public.hotel_maintenance_tickets)<>8 THEN RAISE EXCEPTION 'ticket count or duplicate'; END IF;
  IF (SELECT followup_count FROM public.hotel_maintenance_tickets WHERE location='A323' AND category='plumbing')<>2 THEN RAISE EXCEPTION 'followup count'; END IF;
  IF (SELECT count(*) FROM public.hotel_maintenance_tickets WHERE repair_status<>'reported' OR responsibility<>'pending_review' OR closed_at IS NOT NULL)<>0 THEN RAISE EXCEPTION 'unauthorized closure or assignment'; END IF;
- IF (SELECT count(*) FROM public.hotel_maintenance_ticket_messages)<>8 THEN RAISE EXCEPTION 'link count'; END IF;
+ IF (SELECT count(*) FROM public.hotel_maintenance_ticket_messages)<>13 THEN RAISE EXCEPTION 'link count'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.hotel_maintenance_messages WHERE line_message_id='23' AND message_text='ขอบคุณครับ') THEN RAISE EXCEPTION 'raw evidence loss'; END IF;
 END $$;
 RESET ROLE;
