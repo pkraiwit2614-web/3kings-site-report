@@ -17,7 +17,7 @@ BEGIN
   v_text:=trim(coalesce(m.message_text,''));
   -- Bare acknowledgements are retained as raw evidence; a quoted acknowledgement
   -- is recorded only against a uniquely linked, still-open ticket.
-  IF v_text ~ '^(ครับ|ค่ะ|คะ|จ้า|รับทราบ(ครับ|ค่ะ|คะ)?|ขอบคุณ(ครับ|ค่ะ|คะ)?)\\s*[.!]*$' THEN
+  IF v_text ~ '^(ครับ|ค่ะ|คะ|จ้า|รับทราบ(ครับ|ค่ะ|คะ)?|ขอบคุณ(ครับ|ค่ะ|คะ)?)[[:space:]]*[.!]*$' THEN
     SELECT count(DISTINCT t.ticket_id), min(t.ticket_id::text)::uuid INTO v_count,v_match
     FROM public.hotel_maintenance_messages qm JOIN public.hotel_maintenance_ticket_messages l ON l.message_key=qm.message_key
     JOIN public.hotel_maintenance_tickets t ON t.ticket_id=l.ticket_id
@@ -37,11 +37,11 @@ BEGIN
     RETURN 'review';
   END IF;
   -- No automatic decision for completion, ambiguous assignments, plans, decoration, multi-room or mixed statements.
-  IF v_text ~ '(เรียบร้อย|เสร็จ|หายเหม็นแล้ว|ไม่เหม็นแล้ว|ปิดงาน|ตกแต่ง|นัด|วันเสาร์|วันจันทร์|พรุ่งนี้|owner|Owner|ติดตั้ง|ขอไปตรวจ)' THEN RETURN 'review'; END IF;
+  IF v_text ~ '(เรียบร้อย|เสร็จ|หายเหม็น|ไม่เหม็น|ไม่มีกลิ่น|ไม่มี กลิ่น|ไม่ขาด|ไม่ได้เสีย|ไม่เสีย|ปกติแล้ว|ปิดงาน|ตกแต่ง|นัด|วันเสาร์|วันจันทร์|พรุ่งนี้|owner|Owner|ติดตั้ง|ขอไปตรวจ|หรือเปล่า|หรือไม่|ไหม|มั้ย)' THEN RETURN 'review'; END IF;
   SELECT array_agg(DISTINCT upper(x[1]) ORDER BY upper(x[1])) INTO v_rooms FROM regexp_matches(v_text,'(?<![A-Za-z0-9])([AB][0-9]{3})(?![A-Za-z0-9])','gi') AS x;
-  IF coalesce(cardinality(v_rooms),0)=1 AND v_text !~ '[AB][0-9]{3}\\s*[-–/]\\s*[0-9]{3}' THEN
+  IF coalesce(cardinality(v_rooms),0)=1 AND v_text !~ '[AB][0-9]{3}[[:space:]]*[-–/][[:space:]]*[0-9]{3}' THEN
     v_room:=v_rooms[1]; v_building:=left(v_room,1);
-  ELSIF coalesce(cardinality(v_rooms),0)=0 AND v_text ~ 'ห้องอาหาร(อาคาร|ตึก)\\s*[Bb]' THEN
+  ELSIF coalesce(cardinality(v_rooms),0)=0 AND v_text ~ 'ห้องอาหาร(อาคาร|ตึก)[[:space:]]*[Bb]' THEN
     v_room:='ห้องอาหาร อาคาร B'; v_building:='B';
   ELSE RETURN 'review'; END IF;
   -- Narrow, positive, verbatim symptom families. AI suggestions alone cannot write a ticket.
@@ -49,6 +49,18 @@ BEGIN
     v_category:='plumbing'; v_title:='ท่อหรือชักโครกมีกลิ่น'; v_symptom:='(เหม็น|มีกลิ่น|ยังมีกลิ่น)';
   ELSIF v_text ~ '(ไฟเส้น|[Ss]trip light)' AND v_text ~ '(ขาด|ไม่ติด|เสีย)' THEN
     v_category:='electrical'; v_title:='ไฟเส้นขาดหรือไม่ติด'; v_symptom:='(ไฟเส้น|[Ss]trip light)';
+  ELSIF v_text ~ '(แอร์|เครื่องปรับอากาศ)' AND v_text ~ '(น้ำหยด|น้ำรั่ว)' THEN
+    v_category:='hvac'; v_title:='แอร์น้ำหยดหรือน้ำรั่ว'; v_symptom:='(น้ำหยด|น้ำรั่ว)';
+  ELSIF v_text ~ '(เบรกเกอร์|เบรคเกอร์)' AND v_text ~ '(ตัด|ทริป)' THEN
+    v_category:='electrical'; v_title:='เบรกเกอร์ตัดหรือทริป'; v_symptom:='(เบรกเกอร์|เบรคเกอร์)';
+  ELSIF v_text ~ 'ปลั๊ก' AND v_text ~ '(ไม่มีไฟ|ไฟไม่เข้า)' THEN
+    v_category:='electrical'; v_title:='ปลั๊กไม่มีไฟ'; v_symptom:='(ปลั๊ก.*ไม่มีไฟ|ปลั๊ก.*ไฟไม่เข้า)';
+  ELSIF v_text ~ 'RCU' AND v_text ~ '(ไม่ตัด|เสีย)' THEN
+    v_category:='electrical'; v_title:='RCU ไม่ตัดหรือเสีย'; v_symptom:='RCU';
+  ELSIF v_text ~ '(เตาไฟฟ้า|เตาแม่เหล็ก)' AND v_text ~ '(เสีย|ไม่ทำงาน)' THEN
+    v_category:='appliance'; v_title:='เตาไฟฟ้าเสียหรือไม่ทำงาน'; v_symptom:='(เตาไฟฟ้า|เตาแม่เหล็ก)';
+  ELSIF v_text ~ 'ไมโครเวฟ' AND v_text ~ '(เสีย|ไม่ทำงาน)' THEN
+    v_category:='appliance'; v_title:='ไมโครเวฟเสียหรือไม่ทำงาน'; v_symptom:='ไมโครเวฟ';
   ELSE RETURN 'review'; END IF;
   -- Use the same allocator lock as manual review. Never merge by room/category alone.
   PERFORM pg_advisory_xact_lock(hashtextextended('hotel_maintenance_review_case_key',0));
